@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import modelsFile from '../src/data/models.json' with { type: 'json' };
+import modelsJson from '../src/data/models.json' with { type: 'json' };
+import { ModelsFileSchema } from '../src/lib/schemas.ts';
 import {
   DEFAULT_TIMEOUT_MS,
   WorkerApiError,
@@ -12,6 +13,8 @@ import {
 } from '../src/lib/api.ts';
 import { toClientModel, type ClientModelConfig } from '../src/lib/validation.ts';
 
+// Same validation the page runs at load time, so the fixtures are the production shape.
+const modelsFile = ModelsFileSchema.parse(modelsJson);
 const byId = new Map(modelsFile.models.map((model) => [model.id, toClientModel(model)]));
 const schnell = byId.get('flux-1-schnell') as ClientModelConfig;
 const klein4b = byId.get('flux-2-klein-4b') as ClientModelConfig;

@@ -9,6 +9,7 @@
     "preview": "astro preview",
     "check": "astro check",
     "test": "node --import ./tests/setup.mjs --test tests/*.test.ts",
+    "typecheck:tests": "tsc -p tsconfig.tests.json --noEmit",
     "test:worker": "npm --prefix worker test"
   },
   "dependencies": {
@@ -19,6 +20,7 @@
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
+    "@types/node": "24.19.5",
     "typescript": "6.0.3"
   }
 }

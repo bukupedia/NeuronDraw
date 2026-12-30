@@ -22,10 +22,14 @@ Workers AI. Everything reproducible offline; see "Hard constraints" before runni
   `validate.ts`, `models.ts`, `adapters/{schnell,klein}.ts`.
 - `worker/wrangler.toml` — Worker name, `main`, `compatibility_date`, the `AI` binding, the
   `ALLOWED_ORIGIN` allowlist, and a commented-out `[[ratelimits]]` block.
-- `tests/` — frontend unit tests (`node:test`): `api`, `image`, `validation`, `history`, plus
-  `tests/setup.mjs`, a resolve hook that lets Node import the `.ts` modules with extensionless
-  specifiers (Node runs them with type stripping, so `tests/` is not typechecked by `tsc`; doing so
-  needs `@types/node`, which is not installed).
+- `tests/` — frontend unit tests (`node:test`): `api`, `image`, `validation`, `history`,
+  `browser-globals`, plus `tests/setup.mjs`, a resolve hook that lets Node import the `.ts` modules
+  with extensionless specifiers (Node runs them with type stripping). Typechecked separately via
+  `tsconfig.tests.json`, which sets `"types": ["node"]` and inherits the strict base config.
+- `tsconfig.json` sets `"types": []` and excludes `node_modules` so `@types/node` never reaches the
+  browser typecheck. Node globals still leak into `src/` through `astro/client` → `vite` →
+  `/// <reference types="node" />`, which a `types` list cannot block — `tests/browser-globals.test.ts`
+  fails the suite if `src/` ever uses `process.env`, `Buffer`, `require(`, `__dirname`, or `node:`.
 
 ## Commands
 
@@ -33,8 +37,9 @@ Workers AI. Everything reproducible offline; see "Hard constraints" before runni
 - `npm run build` — static build into `dist/`.
 - `npm run preview` — serve `dist/`.
 - `npm test` — frontend tests: `node --import ./tests/setup.mjs --test tests/*.test.ts`.
-- `npm run test:worker` — `vitest run` in `worker/` (119 tests).
-- `npx tsc --noEmit` — typecheck of `src/` (excludes `dist`, `worker`, `tests`).
+- `npm run typecheck:tests` — `tsc -p tsconfig.tests.json --noEmit`, typechecks `tests/`.
+- `npm run test:worker` — `vitest run` in `worker/` (120 tests).
+- `npx tsc --noEmit` — typecheck of `src/` (excludes `dist`, `worker`, `tests`, `node_modules`).
 - `npx astro check` — must stay at 0 errors.
 - `cd worker && npx wrangler deploy --dry-run` — bundle check only.
 
@@ -61,7 +66,16 @@ Workers AI. Everything reproducible offline; see "Hard constraints" before runni
   The only `set:html` is `#nd-model-config`, which escapes `<` to `\u003c`.
 - `X-App-Key` is written to `sessionStorage` only (never `localStorage`, never bundled), is not
   sent by `GET /health`, and never appears in a console log (there are no `console.*` calls in
-  `src/`). Worker logs are limited to an upstream error code.
+  `src/`). Worker logs are limited to an upstream error code. HTTP header names are
+  case-insensitive (`Headers.get()` lowercases), so header casing is not a compatibility question;
+  only a live preflight and Workers Free-plan behaviour remain unverified. No Worker error response
+  echoes upstream messages, prompts, tokens, request headers, or stack traces — only
+  `{ error: { code, message } }` with fixed messages.
+- `@types/node` is a devDependency for `tests/` only. `npm audit --omit=dev` still reports 5
+  findings (3 moderate, 2 high) because `astro` is a production dependency, but the chain is
+  `astro → svgo → css-select → {css-what, domutils}`, reached by astro's build-time CSS/SVG
+  pipeline. None of it appears in `dist/`. `npm audit fix --force` is the only offered fix and it
+  downgrades to `astro@5.15.9`, so it stays unapplied.
 - CSP is intentionally absent: a `<meta>` policy would need `'unsafe-inline'` for the two inline
   theme scripts and the inlined component `<style>`, plus `connect-src` for a Worker origin that
   is only known at runtime. That policy buys close to nothing, so it is deferred until the origin
