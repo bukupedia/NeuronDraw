@@ -116,6 +116,10 @@ npx wrangler secret put APP_SECRET   # optional: enables the X-App-Key check
 Keep `ALLOWED_ORIGIN` in `worker/wrangler.toml` to bare origins, for example
 `https://bukupedia.github.io,http://localhost:4321`. A trailing path breaks exact matching.
 
+Before deploying to production, decide whether `http://localhost:4321` and `http://127.0.0.1:4321`
+still belong in `ALLOWED_ORIGIN`. They are there for `npm run dev`; on a public Worker they widen
+who may call it from a browser, so most deployments drop them once the site is live.
+
 Workers AI is metered in neurons on the account that owns the Worker: **10,000 neurons/day** on the
 Free plan, resetting at 00:00 UTC (07:00 WIB). Remote `wrangler dev` and any live generate call
 spend that allocation, and this repository's workflow deliberately keeps both out of automation. On
@@ -137,6 +141,30 @@ If `PUBLIC_WORKER_URL` is unset, the build still succeeds and the generator show
 configured" state; a visitor can point the page at a Worker through Connection settings.
 
 ## Pre-launch live verification checklist
+
+`scripts/verify-contract.mjs` checks a deployed Worker against the contract the frontend expects. It
+needs no dependencies beyond Node and spends no neurons unless you ask it to.
+
+```bash
+# Free mode: /health, CORS preflight, and one deliberately rejected request.
+node scripts/verify-contract.mjs --url https://<worker>.workers.dev \
+  --origin https://bukupedia.github.io
+
+# Same, plus the X-App-Key gate. The key comes from the environment only.
+APP_KEY=... node scripts/verify-contract.mjs --url https://<worker>.workers.dev \
+  --origin https://bukupedia.github.io
+
+# Billed: one real image per model. Needs both flags.
+node scripts/verify-contract.mjs --url https://<worker>.workers.dev \
+  --live --confirm-neurons            # flux-1-schnell + flux-2-klein-4b
+node scripts/verify-contract.mjs --url https://<worker>.workers.dev \
+  --live --confirm-neurons --include-9b   # adds ~1364 neurons for klein 9B
+```
+
+The URL can also come from `WORKER_URL` or `PUBLIC_WORKER_URL`. Exit codes are `0` pass, `1`
+contract failure, `2` bad arguments. Live mode never retries a `429` or `5xx`, never prints base64,
+and reminds you to compare the real neuron charge in the Cloudflare dashboard against the
+`~57–173 images/day` estimate.
 
 Everything below is unverified until the first real deployment. Treat these as known status, not as
 tested behaviour.
@@ -160,6 +188,7 @@ tested behaviour.
 | `src/data/` | Validated static data (models, presets, site config). |
 | `worker/` | Cloudflare Worker: adapters, CORS, auth, validation, error mapping, tests. |
 | `tests/` | Frontend unit tests plus `tests/setup.mjs`, a resolve hook for extensionless TypeScript imports. |
+| `scripts/verify-contract.mjs` | Post-deploy contract check. Free by default, billed live mode behind two flags. |
 | `.github/workflows/deploy.yml` | Verification, build, and GitHub Pages deployment. |
 | `AGENTS.md` | Notes for future contributors and agents: invariants, commands, security decisions. |
 | `CHANGELOG.md` | Phase history in Keep a Changelog format. |

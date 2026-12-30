@@ -11,6 +11,16 @@ themselves record.
 
 ## [Unreleased]
 
+### Added — Phase 6B: post-deploy contract check
+
+- `scripts/verify-contract.mjs`: zero-dependency Worker contract check. Free mode covers `/health`
+  headers and model metadata, CORS preflight, and a rejected `POST /api/generate`; `--live
+  --confirm-neurons` runs one billed call per model and verifies magic-byte MIME, dimensions, and
+  elapsed time without printing base64. `flux-2-klein-9b` needs an extra `--include-9b`.
+- `deploy.yml`: the `dist/` secret check now also catches `CLOUDFLARE_ACCOUNT_ID` and private key
+  blocks, and only treats a 32-hex string as a secret when it sits next to a credential-shaped
+  identifier, so build hashes and UUIDs no longer risk a false positive.
+
 ### Added — Phase 6A: documentation and GitHub Pages workflow
 
 - `README.md` rewritten for a fresh clone: scope and deferred features, prerequisites, setup, a

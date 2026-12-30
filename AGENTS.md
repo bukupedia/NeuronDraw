@@ -28,6 +28,9 @@ Workers AI. Everything reproducible offline; see "Hard constraints" before runni
 - `README.md` — user-facing setup, commands, data edits, storage/security summary, deploy steps, and
   the unverified-until-live checklist. `CHANGELOG.md` — phase history (Keep a Changelog), no tags or
   releases yet.
+- `scripts/verify-contract.mjs` — post-deploy contract check against a real Worker: free by default
+  (`/health`, preflight, rejected generate), billed only with `--live --confirm-neurons`. Never
+  prints base64 or `APP_KEY`, never retries, exit `2` on bad arguments.
 - `tests/` — frontend unit tests (`node:test`): `api`, `image`, `validation`, `history`,
   `browser-globals`, plus `tests/setup.mjs`, a resolve hook that lets Node import the `.ts` modules
   with extensionless specifiers (Node runs them with type stripping). Typechecked separately via

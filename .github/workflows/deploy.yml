@@ -72,10 +72,13 @@ jobs:
           PUBLIC_WORKER_URL: ${{ vars.PUBLIC_WORKER_URL }}
 
       # Names may appear in UI copy ("the Worker sets APP_SECRET"), so match
-      # assignments and value shapes instead of bare words.
+      # assignments, value shapes, and key material instead of bare words. A bare
+      # 32-hex check would also match build hashes, so the account-id shape is
+      # only matched next to a credential-looking identifier.
       - name: Refuse to publish secrets
         run: |
-          if grep -rEn 'APP_SECRET[[:space:]]*[=:]|CLOUDFLARE_API_TOKEN|env\.AI|[0-9a-f]{32}' dist/; then
+          SECRET_PATTERN="APP_SECRET[[:space:]]*[=:]|CLOUDFLARE_API_TOKEN|CLOUDFLARE_ACCOUNT_ID|env\.AI|BEGIN [A-Z ]*PRIVATE KEY|(account|token|secret|key)[a-zA-Z0-9_]*[\"']?[[:space:]]*[=:][[:space:]]*[\"']?[0-9a-f]{32}"
+          if grep -rEn "$SECRET_PATTERN" dist/; then
             echo "::error::A secret-shaped string reached dist/. Refusing to publish."
             exit 1
           fi
