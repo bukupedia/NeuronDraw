@@ -70,6 +70,15 @@ Workers AI. Everything reproducible offline; see "Hard constraints" before runni
 - All prompt/response text reaches the DOM through `textContent`, never `innerHTML`.
 - Copy prompt is always visible but disabled while there is nothing to copy; it copies the current
   field, falls back to the last generated prompt, and flashes `Copied` / `Copy failed` for 1.6 s.
+- History lives in `localStorage` under `neurondraw:history` as `{ version, items }`. It stores
+  prompt, model, sent params, mime/ext, width/height, elapsed ms and a 160 px JPEG thumbnail
+  (max 40 KB); never the full-size image, the Worker URL, or the app key. Capped at 20 items and
+  1.5 MB, oldest evicted first. `version` is compared exactly: a mismatch resets the list.
+- Stored history is untrusted on read: `sanitizeHistoryItem` re-validates every field, allows only
+  `data:image/(jpeg|webp|png);base64,` thumbnails, and drops duplicate ids. Read failures never
+  throw; they surface as a warning string in `#nd-history-note`.
+- Reuse fills the form only (prompt, model, params filtered by `filterParamsForModel`) and never
+  starts a request. Clear history is two-step: arm, then confirm within 6 s.
 
 ## Gotchas
 
@@ -80,3 +89,6 @@ Workers AI. Everything reproducible offline; see "Hard constraints" before runni
   `Blob` constructor fails typecheck on TS 6.
 - Tailwind v4 provides layout utilities; the `.nd-*` classes carry component styling because they
   rely on the `--color-*` tokens from `src/styles/global.css`.
+- Thumbnail generation degrades to `null` instead of failing the save. An undecodable image (the
+  old 1x1 mock PNG in the manual harness was one) leaves the entry in the list with a "No thumbnail"
+  placeholder, so a missing thumbnail is not automatically an app bug.

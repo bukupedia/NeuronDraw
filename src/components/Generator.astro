@@ -258,12 +258,50 @@ function sizeBound(model: ClientModelConfig): { min: number | null; max: number 
     <div id="nd-status" class="nd-status mt-4" role="status" aria-live="polite" data-state="idle" data-tone="idle"></div>
     <div id="nd-preview" class="mt-4" hidden></div>
   </div>
+
+  <section id="nd-history" class="card mt-6 p-5 sm:p-7" aria-labelledby="nd-history-heading">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div class="max-w-xl">
+        <h2 id="nd-history-heading" class="m-0 text-lg font-semibold tracking-tight">History</h2>
+        <p class="mt-1 mb-0 text-sm leading-relaxed text-muted">
+          Last 20 generations, stored in this browser only. Each entry keeps a small 160 px thumbnail, never
+          the full-size image, and Reuse never starts a new generation.
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="nd-history-count" class="font-mono text-xs text-muted">0 / 20</span>
+        <button type="button" id="nd-history-clear" class="nd-button-secondary" disabled>Clear history</button>
+        <button type="button" id="nd-history-clear-confirm" class="nd-button-secondary" hidden>Confirm clear</button>
+        <button type="button" id="nd-history-clear-cancel" class="nd-button-secondary" hidden>Cancel</button>
+      </div>
+    </div>
+
+    <p id="nd-history-note" class="nd-hint" role="status" aria-live="polite"></p>
+
+    <ul id="nd-history-list" class="mt-4 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2"></ul>
+
+    <p id="nd-history-empty" class="mt-4 mb-0 text-sm leading-relaxed text-muted">
+      No generations yet. Successful runs from this browser land here automatically.
+    </p>
+  </section>
 </section>
 
 <script type="application/json" id="nd-model-config" set:html={JSON.stringify(clientModels).replace(/</g, '\\u003c')}></script>
 
 <script>
   import { WorkerApiError, buildPayload, checkHealth, generateImage, type GenerateResult } from '../lib/api';
+  import {
+    MAX_HISTORY_ITEMS,
+    addHistoryItem,
+    clearHistory,
+    createThumbnail,
+    filterParamsForModel,
+    formatRelativeTime,
+    loadHistory,
+    removeHistoryItem,
+    type HistoryItem,
+    type HistoryWarning,
+  } from '../lib/history';
   import { ObjectUrlRegistry, buildFilename, createImageBlob } from '../lib/image';
   import { promptLimitNote, validateGenerateInput, type ClientModelConfig } from '../lib/validation';
 
@@ -303,6 +341,13 @@ function sizeBound(model: ClientModelConfig): { min: number | null; max: number 
   const healthStatus = required<HTMLElement>('#nd-health-status');
   const elapsedLabel = required<HTMLElement>('#nd-elapsed');
   const modelConfigScript = required<HTMLScriptElement>('#nd-model-config');
+  const historyList = required<HTMLUListElement>('#nd-history-list');
+  const historyCount = required<HTMLElement>('#nd-history-count');
+  const historyEmpty = required<HTMLElement>('#nd-history-empty');
+  const historyNote = required<HTMLElement>('#nd-history-note');
+  const historyClear = required<HTMLButtonElement>('#nd-history-clear');
+  const historyClearConfirm = required<HTMLButtonElement>('#nd-history-clear-confirm');
+  const historyClearCancel = required<HTMLButtonElement>('#nd-history-clear-cancel');
 
   let clientModels: ClientModelConfig[] = [];
   try {
@@ -551,13 +596,13 @@ function sizeBound(model: ClientModelConfig): { min: number | null; max: number 
     group?.querySelector<HTMLInputElement>(`input[name="${field}"]`)?.focus();
   }
 
-  function renderResult(result: GenerateResult, prompt: string, model: ClientModelConfig): void {
+  function renderResult(result: GenerateResult, prompt: string, model: ClientModelConfig): Blob | null {
     let blob: Blob;
     try {
       blob = createImageBlob(result.image, result.mime);
     } catch {
       setStatus('upstream', 'error', 'The Worker returned an unusable image payload.');
-      return;
+      return null;
     }
 
     const url = objectUrls.set(blob);
@@ -599,6 +644,222 @@ function sizeBound(model: ClientModelConfig): { min: number | null; max: number 
     preview.append(figure);
     preview.hidden = false;
     updateCopyState();
+    return blob;
+  }
+
+  let historyItems: HistoryItem[] = [];
+  let historyWarning: HistoryWarning | null = null;
+  let clearConfirmTimer: number | null = null;
+
+  const HISTORY_WARNING_TEXT: Record<HistoryWarning, string> = {
+    storage_unavailable:
+      'This browser blocks local storage, so history stays empty for this session. Generation still works.',
+    storage_full: 'History storage is tight, so the oldest entries were dropped to make room.',
+    thumbnail_dropped: 'Saved the entry without a thumbnail: there was no room left for one.',
+    invalid_entry: 'Some stored history entries were unreadable and were dropped.',
+    version_mismatch: 'History was written by a different version of this page, so it was reset.',
+  };
+
+  const HISTORY_META_PARAMS = ['steps', 'seed', 'guidance'] as const;
+
+  function historyMeta(item: HistoryItem): string {
+    const parts: string[] = [];
+    if (item.width !== null && item.height !== null) parts.push(`${item.width}×${item.height}`);
+    for (const name of HISTORY_META_PARAMS) {
+      const value = item.params[name];
+      if (value !== undefined) parts.push(`${name} ${value}`);
+    }
+    parts.push(item.ext.toUpperCase(), `${(item.elapsedMs / 1000).toFixed(1)}s`);
+    return parts.join(' · ');
+  }
+
+  function historyCard(item: HistoryItem): HTMLLIElement {
+    const card = document.createElement('li');
+    card.className = 'rounded-xl border border-line bg-canvas p-3';
+    card.dataset.historyId = item.id;
+
+    const row = document.createElement('div');
+    row.className = 'flex items-start gap-3';
+
+    if (item.thumbnail !== null) {
+      const image = document.createElement('img');
+      image.src = item.thumbnail;
+      image.alt = '';
+      image.width = 72;
+      image.height = 72;
+      image.loading = 'lazy';
+      image.decoding = 'async';
+      image.className = 'h-[4.5rem] w-[4.5rem] shrink-0 rounded-lg border border-line object-cover';
+      row.append(image);
+    } else {
+      const placeholder = document.createElement('div');
+      placeholder.className =
+        'flex h-[4.5rem] w-[4.5rem] shrink-0 items-center justify-center rounded-lg border border-dashed border-line text-[0.6rem] leading-tight text-muted';
+      placeholder.textContent = 'No thumbnail';
+      row.append(placeholder);
+    }
+
+    const body = document.createElement('div');
+    body.className = 'min-w-0 flex-1';
+
+    const head = document.createElement('div');
+    head.className = 'flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1';
+
+    const label = document.createElement('p');
+    label.className = 'm-0 text-sm font-medium';
+    label.textContent = modelsById.get(item.model)?.label ?? item.model;
+
+    const time = document.createElement('time');
+    time.className = 'font-mono text-[0.65rem] text-muted';
+    time.dateTime = item.createdAt;
+    time.title = item.createdAt;
+    time.textContent = formatRelativeTime(item.createdAt);
+
+    head.append(label, time);
+
+    const meta = document.createElement('p');
+    meta.className = 'm-0 mt-0.5 font-mono text-[0.65rem] text-muted';
+    meta.textContent = historyMeta(item);
+
+    const promptLine = document.createElement('p');
+    promptLine.className = 'm-0 mt-1 line-clamp-2 text-xs leading-relaxed break-words';
+    promptLine.title = item.prompt;
+    promptLine.textContent = item.prompt.length > 140 ? `${item.prompt.slice(0, 140)}…` : item.prompt;
+
+    const actions = document.createElement('div');
+    actions.className = 'mt-2 flex flex-wrap items-center gap-2';
+
+    const reuseButton = document.createElement('button');
+    reuseButton.type = 'button';
+    reuseButton.className = 'nd-button-secondary';
+    reuseButton.dataset.historyReuse = item.id;
+    reuseButton.textContent = 'Reuse';
+
+    const deleteButton = document.createElement('button');
+    deleteButton.type = 'button';
+    deleteButton.className = 'nd-button-secondary';
+    deleteButton.dataset.historyDelete = item.id;
+    deleteButton.textContent = 'Delete';
+    deleteButton.setAttribute('aria-label', 'Delete this history entry');
+
+    actions.append(reuseButton, deleteButton);
+    body.append(head, meta, promptLine, actions);
+    row.append(body);
+    card.append(row);
+    return card;
+  }
+
+  function renderHistory(): void {
+    historyList.replaceChildren();
+    for (const item of historyItems) historyList.append(historyCard(item));
+
+    historyCount.textContent = `${historyItems.length} / ${MAX_HISTORY_ITEMS}`;
+    historyEmpty.hidden = historyItems.length > 0;
+    historyClear.disabled = historyItems.length === 0;
+    historyNote.textContent = historyWarning === null ? '' : HISTORY_WARNING_TEXT[historyWarning];
+  }
+
+  function resetClearConfirmation(): void {
+    if (clearConfirmTimer !== null) {
+      window.clearTimeout(clearConfirmTimer);
+      clearConfirmTimer = null;
+    }
+    historyClear.hidden = false;
+    historyClearConfirm.hidden = true;
+    historyClearCancel.hidden = true;
+    historyClear.disabled = historyItems.length === 0;
+  }
+
+  function armClearConfirmation(): void {
+    if (historyItems.length === 0) return;
+    historyClear.hidden = true;
+    historyClearConfirm.hidden = false;
+    historyClearCancel.hidden = false;
+    if (clearConfirmTimer !== null) window.clearTimeout(clearConfirmTimer);
+    clearConfirmTimer = window.setTimeout(() => {
+      clearConfirmTimer = null;
+      resetClearConfirmation();
+    }, 6000);
+  }
+
+  function applyParamsToForm(model: ClientModelConfig, params: Readonly<Record<string, number>>): void {
+    const group = paramsGroup(model.id);
+    if (group === null) return;
+    for (const [name, value] of Object.entries(filterParamsForModel(model, params))) {
+      const field = group.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+      if (field !== null) field.value = String(value);
+    }
+  }
+
+  /** Fills the form only; it never triggers a request. */
+  function reuseHistoryItem(id: string): void {
+    const item = historyItems.find((entry) => entry.id === id);
+    if (item === undefined) return;
+
+    promptInput.value = item.prompt;
+    updateCounter();
+    updateCopyState();
+
+    const model = modelsById.get(item.model);
+    const canSwitch = model !== undefined && model.enabled;
+
+    if (canSwitch) {
+      for (const input of form.querySelectorAll<HTMLInputElement>('input[name="model"]')) {
+        if (input.value === model.id) input.checked = true;
+      }
+      updateModelUi();
+      applyParamsToForm(model, item.params);
+    }
+
+    promptInput.focus();
+
+    if (canSwitch) {
+      setStatus('idle', 'idle', 'Loaded prompt and settings from history. Press Generate when ready.');
+      return;
+    }
+
+    setStatus(
+      'idle',
+      'info',
+      'Loaded the prompt from history.',
+      `${item.model} is not available in this build, so the current model kept its own settings. Press Generate when ready.`,
+    );
+  }
+
+  function deleteHistoryItem(id: string): void {
+    const result = removeHistoryItem(id, localStore);
+    historyItems = result.items;
+    historyWarning = result.warning;
+    renderHistory();
+    historyNote.textContent = result.removed ? 'Removed one entry from history.' : 'That entry was already gone.';
+  }
+
+  async function recordHistory(
+    model: ClientModelConfig,
+    prompt: string,
+    params: Readonly<Record<string, number>>,
+    result: GenerateResult,
+    blob: Blob,
+  ): Promise<void> {
+    const thumbnail = await createThumbnail(blob);
+    const outcome = addHistoryItem(
+      {
+        model: model.id,
+        prompt,
+        params,
+        mime: result.mime,
+        ext: result.ext,
+        width: result.width,
+        height: result.height,
+        elapsedMs: result.ms,
+        thumbnail,
+      },
+      { storage: localStore },
+    );
+
+    historyItems = outcome.items;
+    historyWarning = outcome.warning;
+    renderHistory();
   }
 
   async function runGeneration(): Promise<void> {
@@ -649,8 +910,9 @@ function sizeBound(model: ClientModelConfig): { min: number | null; max: number 
         timeoutMs: CLIENT_TIMEOUT_MS,
       });
       lastPrompt = validation.value.prompt;
-      renderResult(result, validation.value.prompt, model);
+      const blob = renderResult(result, validation.value.prompt, model);
       setStatus('success', 'success', `Image ready in ${(result.ms / 1000).toFixed(1)}s.`);
+      if (blob !== null) void recordHistory(model, validation.value.prompt, validation.value.params, result, blob);
     } catch (error) {
       const described = describeError(error);
       setStatus(described.state, described.tone, described.message, described.detail);
@@ -772,8 +1034,41 @@ function sizeBound(model: ClientModelConfig): { min: number | null; max: number 
       });
   });
 
+  historyList.addEventListener('click', (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+
+    const reuse = target.closest<HTMLElement>('[data-history-reuse]');
+    if (reuse !== null) {
+      reuseHistoryItem(reuse.dataset.historyReuse ?? '');
+      return;
+    }
+
+    const remove = target.closest<HTMLElement>('[data-history-delete]');
+    if (remove !== null) deleteHistoryItem(remove.dataset.historyDelete ?? '');
+  });
+
+  historyClear.addEventListener('click', () => armClearConfirmation());
+  historyClearCancel.addEventListener('click', () => {
+    resetClearConfirmation();
+    historyNote.textContent = 'Clear cancelled.';
+  });
+  historyClearConfirm.addEventListener('click', () => {
+    const result = clearHistory(localStore);
+    historyItems = [];
+    historyWarning = result.warning;
+    resetClearConfirmation();
+    renderHistory();
+    historyNote.textContent = result.ok ? 'History cleared.' : 'History could not be cleared in this browser.';
+  });
+
   window.addEventListener('pagehide', () => objectUrls.clear());
   window.addEventListener('beforeunload', () => objectUrls.clear());
+
+  const initialHistory = loadHistory(localStore);
+  historyItems = initialHistory.items;
+  historyWarning = initialHistory.warning;
+  renderHistory();
 
   updateModelUi();
   updateCopyState();
