@@ -1,0 +1,23 @@
+name = "neuron-draw-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[ai]
+binding = "AI"
+
+[vars]
+# Exact browser origins, comma separated, no paths. Origin is spoofable by
+# non-browser clients, so this is a CORS policy, not authentication.
+ALLOWED_ORIGIN = "https://bukupedia.github.io,http://localhost:4321,http://127.0.0.1:4321"
+
+# UNVERIFIED on the Workers Free plan: the runtime binding is unconfirmed until a
+# live deploy test. Leave commented out until then; the Worker guards with
+# `if (env.RATE_LIMITER)` so it runs fine without the binding.
+# [[ratelimits]]
+# name = "RATE_LIMITER"
+# namespace_id = "1001"
+#
+#   [ratelimits.simple]
+#   limit = 6
+#   period = 60
