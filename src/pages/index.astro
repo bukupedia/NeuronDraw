@@ -1,4 +1,5 @@
 ---
+import Generator from '../components/Generator.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { costTierLabel, defaultModel, enabledModels, estimateFreeTierImages, presets, siteConfig } from '../lib/data';
 import { withBase } from '../lib/paths';
@@ -13,6 +14,19 @@ function supportedParams(model: Model): string[] {
 function formatNeurons(neurons: number): string {
   return Number.isInteger(neurons) ? neurons.toString() : neurons.toFixed(1);
 }
+
+function neuronEstimate(model: Model): string {
+  const max = model.cost.neuronsPerImageEstimateMax;
+  return max === undefined
+    ? `~${formatNeurons(model.cost.neuronsPerImageEstimate)} neurons`
+    : `~${formatNeurons(model.cost.neuronsPerImageEstimate)}–${formatNeurons(max)} neurons`;
+}
+
+function imageEstimate(model: Model): string {
+  const best = estimateFreeTierImages(model.cost.neuronsPerImageEstimate);
+  const worst = estimateFreeTierImages(model.cost.neuronsPerImageEstimateMax ?? model.cost.neuronsPerImageEstimate);
+  return best === worst ? `≈${best} images/day on the free tier` : `≈${worst}–${best} images/day on the free tier`;
+}
 ---
 
 <BaseLayout>
@@ -26,10 +40,10 @@ function formatNeurons(neurons: number): string {
     </p>
     <div class="mt-7 flex flex-wrap items-center gap-3">
       <a
-        href={withBase('/#models')}
+        href={withBase('/#generator')}
         class="inline-flex items-center gap-2 rounded-xl bg-ink px-4 py-2.5 text-sm font-medium text-canvas no-underline transition-opacity hover:opacity-90"
       >
-        Browse the model lineup
+        Open the generator
       </a>
       <a
         href={siteConfig.links.repository}
@@ -42,43 +56,15 @@ function formatNeurons(neurons: number): string {
     </div>
   </section>
 
-  <section class="mx-auto w-full max-w-5xl px-4 pb-12 sm:px-6">
-    <div class="card border-dashed bg-surface/60 p-6 sm:p-8">
-      <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div class="max-w-xl">
-          <h2 class="m-0 text-base font-semibold tracking-tight">Generator interface in progress</h2>
-          <p class="mt-2 mb-0 text-sm leading-relaxed text-muted">
-            This build ships the static shell, the validated model registry, and the presets. No request is sent anywhere
-            yet — the prompt form is wired to the Cloudflare Worker proxy in the next phase, so nothing here can consume
-            your Workers AI quota.
-          </p>
-        </div>
-        <span class="chip shrink-0">Phase 2A</span>
-      </div>
-
-      <dl class="mt-6 grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
-        <div class="rounded-xl border border-line bg-canvas/60 p-3">
-          <dt class="text-xs tracking-wide text-muted uppercase">Models registered</dt>
-          <dd class="m-0 mt-1 font-mono text-lg">{enabledModels.length}</dd>
-        </div>
-        <div class="rounded-xl border border-line bg-canvas/60 p-3">
-          <dt class="text-xs tracking-wide text-muted uppercase">Default model</dt>
-          <dd class="m-0 mt-1 font-mono text-lg">{defaultModel.shortLabel}</dd>
-        </div>
-        <div class="rounded-xl border border-line bg-canvas/60 p-3">
-          <dt class="text-xs tracking-wide text-muted uppercase">Presets</dt>
-          <dd class="m-0 mt-1 font-mono text-lg">{presets.length}</dd>
-        </div>
-      </dl>
-    </div>
-  </section>
+  <Generator />
 
   <section id="models" class="mx-auto w-full max-w-5xl scroll-mt-20 px-4 pb-14 sm:px-6">
     <div class="mb-5 flex flex-wrap items-end justify-between gap-2">
       <div>
         <h2 class="m-0 text-xl font-semibold tracking-tight">Models</h2>
-        <p class="mt-1 mb-0 text-sm text-muted">
-          Costs are Cloudflare's documented neuron rates, estimated per 1024×1024 image.
+        <p class="mt-1 mb-0 max-w-xl text-sm text-muted">
+          Costs are Cloudflare's documented neuron rates, estimated per 1024×1024 image. FLUX.1 schnell's per-step
+          billing is unverified, so its estimate is a range.
         </p>
       </div>
       <p class="m-0 text-xs text-muted">
@@ -108,13 +94,9 @@ function formatNeurons(neurons: number): string {
             <div class="mt-auto pt-4">
               <div class="flex items-baseline justify-between gap-2 border-t border-line pt-3 text-xs">
                 <span class="text-muted">{costTierLabel[model.cost.tier]}</span>
-                <span class="font-mono text-muted">
-                  ~{formatNeurons(model.cost.neuronsPerImageEstimate)} neurons
-                </span>
+                <span class="font-mono text-muted">{neuronEstimate(model)}</span>
               </div>
-              <p class="mt-1 mb-0 text-xs text-muted">
-                ≈{estimateFreeTierImages(model.cost.neuronsPerImageEstimate)} images/day on the free tier
-              </p>
+              <p class="mt-1 mb-0 text-xs text-muted">{imageEstimate(model)}</p>
               {model.cost.warning ? (
                 <p class="mt-2 mb-0 rounded-lg border border-warn/40 bg-warn-soft p-2 text-xs leading-relaxed text-warn">
                   {model.cost.warning}
@@ -130,23 +112,32 @@ function formatNeurons(neurons: number): string {
   <section id="presets" class="mx-auto w-full max-w-5xl scroll-mt-20 px-4 pb-16 sm:px-6">
     <h2 class="m-0 text-xl font-semibold tracking-tight">Prompt presets</h2>
     <p class="mt-1 mb-5 text-sm text-muted">
-      Version-controlled starting points from <code class="font-mono text-xs">src/data/presets.json</code>.
+      Version-controlled starting points from <code class="font-mono text-xs">src/data/presets.json</code>. Click one to
+      load it into the generator prompt.
     </p>
 
     <ul class="grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2">
       {
         presets.map((preset) => (
-          <li class="card p-4">
-            <div class="flex flex-wrap items-center gap-2">
-              <h3 class="m-0 text-sm font-semibold">{preset.label}</h3>
-              {preset.tags.map((tag) => (
-                <span class="chip">{tag}</span>
-              ))}
-            </div>
-            <p class="mt-2 mb-0 text-sm text-muted">{preset.description}</p>
-            <p class="mt-2 mb-0 line-clamp-2 font-mono text-[0.7rem] leading-relaxed break-words text-muted">
-              {preset.prompt}
-            </p>
+          <li>
+            <button
+              type="button"
+              class="card w-full cursor-pointer p-4 text-left transition-colors hover:bg-surface-2"
+              data-preset-prompt={preset.prompt}
+              data-preset-label={preset.label}
+              aria-label={`Use the ${preset.label} prompt in the generator`}
+            >
+              <span class="flex flex-wrap items-center gap-2">
+                <span class="text-sm font-semibold">{preset.label}</span>
+                {preset.tags.map((tag) => (
+                  <span class="chip">{tag}</span>
+                ))}
+              </span>
+              <span class="mt-2 block text-sm text-muted">{preset.description}</span>
+              <span class="mt-2 line-clamp-2 block font-mono text-[0.7rem] leading-relaxed break-words text-muted">
+                {preset.prompt}
+              </span>
+            </button>
           </li>
         ))
       }

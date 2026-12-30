@@ -1,0 +1,62 @@
+# NeuronDraw — working notes
+
+Static Astro site (GitHub Pages, `base: '/NeuronDraw'`) plus a Cloudflare Worker that proxies
+Workers AI. Everything reproducible offline; see "Hard constraints" before running anything.
+
+## Layout
+
+- `src/pages/index.astro` — page shell: hero, `<Generator />`, models, presets, footer.
+- `src/components/Generator.astro` — the whole client app: markup, `<script>` (vanilla TS, no
+  framework), `<style is:global>` for the `.nd-*` classes.
+- `src/lib/{validation,image,api}.ts` — client-side validation, base64 → `Blob`/object-URL
+  helpers, `fetch` wrapper (`WorkerApiError` with a stable `code` union) around `/health` and
+  `/api/generate`.
+- `src/lib/data.ts` + `src/data/models.json` — single source of truth for the catalogue; the
+  component serialises it into `#nd-model-config` so the client and the page share one config.
+- `worker/src/` — Worker entry (`index.ts`), `cors.ts`, `auth.ts`, `errors.ts`, `normalize.ts`,
+  `validate.ts`, `models.ts`, `adapters/{schnell,klein}.ts`.
+- `tests/` — frontend unit tests (`node:test`) plus `tests/setup.mjs`, a resolve hook that lets
+  Node import the `.ts` modules with extensionless specifiers.
+
+## Commands
+
+- `npm run dev` — Astro dev server.
+- `npm run build` — static build into `dist/`.
+- `npm run preview` — serve `dist/`.
+- `npm test` — frontend tests: `node --import ./tests/setup.mjs --test tests/*.test.ts`.
+- `npm run test:worker` — `vitest run` in `worker/` (119 tests).
+- `npx tsc --noEmit` — typecheck of `src/` (excludes `dist`, `worker`, `tests`).
+- `npx astro check` — must stay at 0 errors.
+- `cd worker && npx wrangler deploy --dry-run` — bundle check only.
+
+## Hard constraints
+
+- No `wrangler deploy`, no `wrangler dev --remote`, and no live Workers AI calls from this
+  environment: that spends the account's neuron allocation.
+- Verification of the generate flow uses a throwaway Node harness outside the repo that serves
+  `dist/` and answers `/health` + `/api/generate` with canned payloads. Point the "Worker URL"
+  field at it; nothing in the repo depends on the harness.
+- Worker origin allowlist is exact-origin matching (`ALLOWED_ORIGIN`, comma separated). A path
+  prefix match is not enough.
+
+## Browser-side contract
+
+- Worker URL: `import.meta.env.PUBLIC_WORKER_URL`, overridable in the UI and persisted in
+  `localStorage` under `neurondraw:worker-url`.
+- `X-App-Key`: kept in `sessionStorage` under `neurondraw:app-key`; sent only when non-empty,
+  and `/health` never sends it.
+- Payload: `{ model, prompt, params }`. `flux-1-schnell` sends `steps` only; the klein models send
+  `width`/`height` and optional `seed`/`guidance` and never send `steps`.
+- Response: `{ image, mime, ext, model, width, height, ms }`; the client converts base64 (padded
+  or unpadded) to a `Blob`, revokes the previous object URL before showing a new image.
+- All prompt/response text reaches the DOM through `textContent`, never `innerHTML`.
+
+## Gotchas
+
+- `#nd-model-config` escapes `<` to `\u003c` so a preset or prompt cannot close the script tag.
+- The component's global CSS is inlined into `dist/index.html`, not emitted as a separate asset;
+  grep the HTML when checking that styles survived a build.
+- `base64ToBytes` must return `Uint8Array<ArrayBuffer>` (not `Uint8Array<ArrayBufferLike>`) or the
+  `Blob` constructor fails typecheck on TS 6.
+- Tailwind v4 provides layout utilities; the `.nd-*` classes carry component styling because they
+  rely on the `--color-*` tokens from `src/styles/global.css`.

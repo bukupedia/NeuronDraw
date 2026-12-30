@@ -1,0 +1,935 @@
+---
+import { defaultModel, models } from '../lib/data';
+import { promptLimitNote, toClientModel, type ClientModelConfig } from '../lib/validation';
+
+const clientModels: ClientModelConfig[] = models.map(toClientModel);
+const defaultClientModel = clientModels.find((model) => model.id === defaultModel.id) ?? clientModels[0]!;
+const publicWorkerUrl = (import.meta.env.PUBLIC_WORKER_URL ?? '').trim();
+
+const aspectPresets = [
+  { label: '1:1', width: 1024, height: 1024 },
+  { label: '4:3', width: 1024, height: 768 },
+  { label: '3:4', width: 768, height: 1024 },
+  { label: '16:9', width: 1280, height: 720 },
+  { label: '9:16', width: 720, height: 1280 },
+] as const;
+
+function costSummary(model: ClientModelConfig): string {
+  return model.neuronsPerImageMax === null
+    ? `~${model.neuronsPerImage} neurons/image`
+    : `~${model.neuronsPerImage}–${model.neuronsPerImageMax} neurons/image`;
+}
+
+function stepBound(model: ClientModelConfig): { min: number; max: number } | null {
+  const limit = model.limits.steps;
+  if (limit === null || limit.min === null || limit.max === null) return null;
+  return { min: limit.min, max: limit.max };
+}
+
+function sizeBound(model: ClientModelConfig): { min: number | null; max: number | null } {
+  const limit = model.limits.width;
+  return { min: limit?.min ?? null, max: limit?.max ?? null };
+}
+---
+
+<section id="generator" class="mx-auto w-full max-w-5xl scroll-mt-20 px-4 pb-12 sm:px-6">
+  <div class="card p-5 sm:p-7">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div class="max-w-xl">
+        <h2 class="m-0 text-xl font-semibold tracking-tight">Generate an image</h2>
+        <p class="mt-1 mb-0 text-sm leading-relaxed text-muted">
+          Text-to-image only. Each Generate click sends one request to your Worker, which bills your own Workers AI
+          allocation. Nothing is sent until you press Generate.
+        </p>
+      </div>
+      <span class="chip shrink-0" id="nd-model-badge">{defaultClientModel.label}</span>
+    </div>
+
+    <form id="nd-generator-form" class="mt-5 flex flex-col gap-5" novalidate>
+      <details class="rounded-xl border border-line bg-canvas/60 p-3" id="nd-connection">
+        <summary class="cursor-pointer text-sm font-medium select-none">Connection settings</summary>
+        <div class="mt-3 grid gap-3 sm:grid-cols-2">
+          <div class="sm:col-span-2">
+            <label class="nd-label" for="nd-worker-url">Worker URL</label>
+            <input
+              id="nd-worker-url"
+              class="nd-input font-mono text-xs"
+              type="url"
+              inputmode="url"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="https://your-worker.example.workers.dev"
+              value={publicWorkerUrl}
+            />
+            <p class="nd-hint">
+              Public endpoint (from <code class="font-mono">PUBLIC_WORKER_URL</code>). An override typed here stays in
+              this browser only; leave it blank to see the "not configured" state.
+            </p>
+          </div>
+          <div>
+            <label class="nd-label" for="nd-app-key">X-App-Key <span class="normal-case">(optional)</span></label>
+            <input id="nd-app-key" class="nd-input font-mono text-xs" type="password" autocomplete="off" spellcheck="false" />
+            <p class="nd-hint">
+              Only needed when the Worker sets <code class="font-mono">APP_SECRET</code>. Kept in this tab's
+              sessionStorage, never bundled and never written to localStorage.
+            </p>
+          </div>
+          <div class="flex flex-col justify-end gap-1">
+            <button type="button" id="nd-health" class="nd-button-secondary self-start">Check connection</button>
+            <span id="nd-health-status" class="nd-hint" role="status">Checks <code class="font-mono">/health</code> only.</span>
+          </div>
+        </div>
+      </details>
+
+      <fieldset class="m-0 min-w-0 border-0 p-0">
+        <legend class="nd-label">Model</legend>
+        <div class="grid gap-2 sm:grid-cols-3">
+          {
+            clientModels.map((model) => (
+              <label class:list={['nd-model-option', { 'is-disabled': !model.enabled }]}>
+                <input
+                  type="radio"
+                  name="model"
+                  value={model.id}
+                  checked={model.id === defaultClientModel.id}
+                  disabled={!model.enabled}
+                  class="mt-0.5 shrink-0 accent-[var(--color-accent)]"
+                />
+                <span class="min-w-0">
+                  <span class="block text-sm font-medium">{model.label}</span>
+                  <span class="mt-0.5 block font-mono text-[0.7rem] text-muted">{costSummary(model)}</span>
+                  {!model.enabled ? <span class="mt-1 block text-[0.7rem] text-warn">disabled</span> : null}
+                </span>
+              </label>
+            ))
+          }
+        </div>
+      </fieldset>
+
+      {
+        clientModels.map((model) => (
+          <div class="flex flex-col gap-4" data-params-for={model.id} hidden={model.id !== defaultClientModel.id}>
+            {model.supports.steps && stepBound(model) !== null ? (
+              <div class="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label class="nd-label" for={`nd-${model.id}-steps`}>Steps</label>
+                  <input
+                    id={`nd-${model.id}-steps`}
+                    class="nd-input"
+                    type="number"
+                    inputmode="numeric"
+                    step="1"
+                    min={stepBound(model)!.min}
+                    max={stepBound(model)!.max}
+                    value={model.defaults.steps ?? stepBound(model)!.min}
+                    name="steps"
+                  />
+                  <p class="nd-hint">
+                    {stepBound(model)!.min}–{stepBound(model)!.max}. The minimum of {stepBound(model)!.min} is an
+                    app-level bound; the provider schema only declares a maximum of {stepBound(model)!.max}.
+                  </p>
+                </div>
+              </div>
+            ) : null}
+
+            {model.supports.width && model.supports.height ? (
+              <div class="flex flex-col gap-3">
+                <div>
+                  <span class="nd-label">Aspect ratio</span>
+                  <div class="flex flex-wrap gap-1.5" role="group" aria-label="Aspect ratio presets">
+                    {aspectPresets.map((preset) => (
+                      <button
+                        type="button"
+                        class="chip nd-chip-button"
+                        data-aspect
+                        data-width={preset.width}
+                        data-height={preset.height}
+                      >
+                        {preset.label} <span class="text-muted">{preset.width}×{preset.height}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label class="nd-label" for={`nd-${model.id}-width`}>Width</label>
+                    <input
+                      id={`nd-${model.id}-width`}
+                      class="nd-input"
+                      type="number"
+                      inputmode="numeric"
+                      step="1"
+                      min={sizeBound(model).min ?? undefined}
+                      max={sizeBound(model).max ?? undefined}
+                      value={model.defaults.width ?? 1024}
+                      name="width"
+                    />
+                  </div>
+                  <div>
+                    <label class="nd-label" for={`nd-${model.id}-height`}>Height</label>
+                    <input
+                      id={`nd-${model.id}-height`}
+                      class="nd-input"
+                      type="number"
+                      inputmode="numeric"
+                      step="1"
+                      min={sizeBound(model).min ?? undefined}
+                      max={sizeBound(model).max ?? undefined}
+                      value={model.defaults.height ?? 1024}
+                      name="height"
+                    />
+                  </div>
+                </div>
+                <p class="nd-hint">
+                  256–1920 px, whole numbers. Billing is per megapixel with a 1 MP minimum, so anything below 1024×1024
+                  costs the same as a 1024×1024 image.
+                </p>
+              </div>
+            ) : null}
+
+            {model.supports.seed ? (
+              <div class="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label class="nd-label" for={`nd-${model.id}-seed`}>Seed <span class="normal-case">(optional)</span></label>
+                  <input
+                    id={`nd-${model.id}-seed`}
+                    class="nd-input"
+                    type="number"
+                    inputmode="numeric"
+                    step="1"
+                    placeholder="Random"
+                    name="seed"
+                  />
+                  <p class="nd-hint">Whole number. Leave blank for a random seed.</p>
+                </div>
+                {model.supports.guidance ? (
+                  <div>
+                    <label class="nd-label" for={`nd-${model.id}-guidance`}>Guidance <span class="normal-case">(optional)</span></label>
+                    <input
+                      id={`nd-${model.id}-guidance`}
+                      class="nd-input"
+                      type="number"
+                      inputmode="decimal"
+                      step="0.1"
+                      placeholder="Model default"
+                      name="guidance"
+                    />
+                    <p class="nd-hint">Any finite number; the provider documents no range, so none is enforced here.</p>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {!model.supports.steps ? (
+              <p class="nd-hint">
+                Steps are fixed at 4 for {model.label} and are never sent. This model's {model.promptMaxLength}-character
+                prompt cap is an app-level limit.
+              </p>
+            ) : null}
+          </div>
+        ))
+      }
+
+      <div id="nd-cost-warning" class="rounded-lg border border-warn/40 bg-warn-soft p-3 text-xs leading-relaxed text-warn" hidden></div>
+
+      <div>
+        <label class="nd-label" for="nd-prompt">Prompt</label>
+        <textarea
+          id="nd-prompt"
+          class="nd-input min-h-28 resize-y"
+          rows="4"
+          spellcheck="true"
+          placeholder="Describe the image you want, e.g. a lighthouse at dusk, long exposure, cool light"
+          aria-describedby="nd-prompt-note nd-counter"></textarea>
+        <div class="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+          <span id="nd-prompt-note" class="nd-hint mt-0">{promptLimitNote(defaultClientModel)}</span>
+          <span id="nd-counter" class="font-mono text-xs text-muted" data-over="false">0 / {defaultClientModel.promptMaxLength}</span>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="submit" id="nd-submit" class="nd-button">Generate</button>
+        <button type="button" id="nd-cancel" class="nd-button-secondary" hidden>Cancel</button>
+        <button type="button" id="nd-copy" class="nd-button-secondary" hidden>Copy prompt</button>
+        <span id="nd-elapsed" class="font-mono text-xs text-muted" hidden></span>
+      </div>
+    </form>
+
+    <div id="nd-status" class="nd-status mt-4" role="status" aria-live="polite" data-state="idle" data-tone="idle"></div>
+    <div id="nd-preview" class="mt-4" hidden></div>
+  </div>
+</section>
+
+<script type="application/json" id="nd-model-config" set:html={JSON.stringify(clientModels).replace(/</g, '\\u003c')}></script>
+
+<script>
+  import { WorkerApiError, buildPayload, checkHealth, generateImage, type GenerateResult } from '../lib/api';
+  import { ObjectUrlRegistry, buildFilename, createImageBlob } from '../lib/image';
+  import { promptLimitNote, validateGenerateInput, type ClientModelConfig } from '../lib/validation';
+
+  const STORAGE_WORKER_URL = 'neurondraw:worker-url';
+  const STORAGE_APP_KEY = 'neurondraw:app-key';
+  const CLIENT_TIMEOUT_MS = 60_000;
+
+  type StatusTone = 'idle' | 'info' | 'success' | 'error';
+
+  interface DescribedError {
+    state: string;
+    tone: StatusTone;
+    message: string;
+    detail?: string;
+  }
+
+  function required<T extends Element>(selector: string): T {
+    const element = document.querySelector<T>(selector);
+    if (element === null) throw new Error(`Generator markup is missing ${selector}`);
+    return element;
+  }
+
+  const form = required<HTMLFormElement>('#nd-generator-form');
+  const promptInput = required<HTMLTextAreaElement>('#nd-prompt');
+  const counter = required<HTMLElement>('#nd-counter');
+  const promptNote = required<HTMLElement>('#nd-prompt-note');
+  const submitButton = required<HTMLButtonElement>('#nd-submit');
+  const cancelButton = required<HTMLButtonElement>('#nd-cancel');
+  const copyButton = required<HTMLButtonElement>('#nd-copy');
+  const statusRegion = required<HTMLElement>('#nd-status');
+  const preview = required<HTMLElement>('#nd-preview');
+  const badge = required<HTMLElement>('#nd-model-badge');
+  const costWarning = required<HTMLElement>('#nd-cost-warning');
+  const workerUrlInput = required<HTMLInputElement>('#nd-worker-url');
+  const appKeyInput = required<HTMLInputElement>('#nd-app-key');
+  const healthButton = required<HTMLButtonElement>('#nd-health');
+  const healthStatus = required<HTMLElement>('#nd-health-status');
+  const elapsedLabel = required<HTMLElement>('#nd-elapsed');
+  const modelConfigScript = required<HTMLScriptElement>('#nd-model-config');
+
+  let clientModels: ClientModelConfig[] = [];
+  try {
+    const parsed: unknown = JSON.parse(modelConfigScript.textContent ?? '[]');
+    if (Array.isArray(parsed)) clientModels = parsed as ClientModelConfig[];
+  } catch {
+    clientModels = [];
+  }
+  const modelsById = new Map(clientModels.map((model) => [model.id, model]));
+
+  const objectUrls = new ObjectUrlRegistry();
+  const defaultWorkerUrl = workerUrlInput.defaultValue.trim();
+  let activeController: AbortController | null = null;
+  let elapsedTimer: number | null = null;
+  let lastPrompt: string | null = null;
+  let copyResetTimer: number | null = null;
+
+  function safeStorage(kind: 'local' | 'session'): Storage | null {
+    try {
+      return kind === 'local' ? window.localStorage : window.sessionStorage;
+    } catch {
+      return null;
+    }
+  }
+
+  const localStore = safeStorage('local');
+  const sessionStore = safeStorage('session');
+
+  function readStored(store: Storage | null, key: string): string | null {
+    if (store === null) return null;
+    try {
+      return store.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+
+  function writeStored(store: Storage | null, key: string, value: string): void {
+    if (store === null) return;
+    try {
+      if (value === '') store.removeItem(key);
+      else store.setItem(key, value);
+    } catch {
+      /* storage can be blocked or full; the field still works for this session */
+    }
+  }
+
+  const storedWorkerUrl = readStored(localStore, STORAGE_WORKER_URL);
+  if (storedWorkerUrl !== null) workerUrlInput.value = storedWorkerUrl;
+  const storedAppKey = readStored(sessionStore, STORAGE_APP_KEY);
+  if (storedAppKey !== null) appKeyInput.value = storedAppKey;
+
+  function selectedModel(): ClientModelConfig | null {
+    const checked = form.querySelector<HTMLInputElement>('input[name="model"]:checked');
+    return checked === null ? null : modelsById.get(checked.value) ?? null;
+  }
+
+  function paramsGroup(modelId: string): HTMLElement | null {
+    for (const group of document.querySelectorAll<HTMLElement>('[data-params-for]')) {
+      if (group.dataset.paramsFor === modelId) return group;
+    }
+    return null;
+  }
+
+  function readParams(model: ClientModelConfig): Record<string, string> {
+    const raw: Record<string, string> = {};
+    paramsGroup(model.id)?.querySelectorAll<HTMLInputElement>('input[name]').forEach((input) => {
+      raw[input.name] = input.value;
+    });
+    return raw;
+  }
+
+  function setStatus(state: string, tone: StatusTone, message: string, detail?: string): void {
+    statusRegion.dataset.state = state;
+    statusRegion.dataset.tone = tone;
+    statusRegion.replaceChildren();
+
+    const main = document.createElement('p');
+    main.className = 'm-0 text-sm leading-relaxed';
+    main.textContent = message;
+    statusRegion.append(main);
+
+    if (detail !== undefined && detail !== '') {
+      const extra = document.createElement('p');
+      extra.className = 'mt-1 mb-0 text-xs leading-relaxed opacity-90';
+      extra.textContent = detail;
+      statusRegion.append(extra);
+    }
+  }
+
+  function updateCounter(): void {
+    const model = selectedModel();
+    const limit = model?.promptMaxLength ?? 2048;
+    const length = promptInput.value.length;
+    counter.textContent = `${length} / ${limit}`;
+    counter.dataset.over = length > limit ? 'true' : 'false';
+  }
+
+  function updateModelUi(): void {
+    const model = selectedModel();
+    if (model === null) return;
+
+    badge.textContent = `${model.label} · ${model.transport}`;
+    for (const group of document.querySelectorAll<HTMLElement>('[data-params-for]')) {
+      group.hidden = group.dataset.paramsFor !== model.id;
+    }
+
+    if (model.costWarning === null) {
+      costWarning.hidden = true;
+      costWarning.textContent = '';
+    } else {
+      costWarning.hidden = false;
+      costWarning.textContent = model.costWarning;
+    }
+
+    promptNote.textContent = promptLimitNote(model);
+    updateCounter();
+  }
+
+  function setBusy(busy: boolean): void {
+    submitButton.disabled = busy;
+    submitButton.textContent = busy ? 'Generating…' : 'Generate';
+    cancelButton.hidden = !busy;
+
+    if (!busy) {
+      if (elapsedTimer !== null) window.clearInterval(elapsedTimer);
+      elapsedTimer = null;
+      elapsedLabel.textContent = '';
+      elapsedLabel.hidden = true;
+      return;
+    }
+
+    const startedAt = performance.now();
+    elapsedLabel.hidden = false;
+    elapsedLabel.textContent = '0.0s';
+    elapsedTimer = window.setInterval(() => {
+      elapsedLabel.textContent = `${((performance.now() - startedAt) / 1000).toFixed(1)}s`;
+    }, 200);
+  }
+
+  const RESET_NOTE = 'The daily free allocation resets at 00:00 UTC.';
+
+  function quotaDetail(retryAfter: number | null): string {
+    if (retryAfter === null || retryAfter <= 0) return RESET_NOTE;
+    if (retryAfter >= 3600) return `Retry in about ${Math.round(retryAfter / 3600)} h. ${RESET_NOTE}`;
+    if (retryAfter >= 60) return `Retry in about ${Math.ceil(retryAfter / 60)} min. ${RESET_NOTE}`;
+    return `Retry in ${Math.ceil(retryAfter)} s. ${RESET_NOTE}`;
+  }
+
+  function describeError(error: unknown): DescribedError {
+    if (!(error instanceof WorkerApiError)) {
+      return { state: 'network', tone: 'error', message: 'Something went wrong while contacting the Worker.' };
+    }
+
+    switch (error.code) {
+      case 'not_configured':
+        return {
+          state: 'not-configured',
+          tone: 'error',
+          message: 'Worker backend not configured.',
+          detail: 'Open Connection settings and add your Worker URL. No request was sent.',
+        };
+      case 'invalid_input':
+        return { state: 'invalid', tone: 'error', message: error.message };
+      case 'unauthorized':
+        return {
+          state: 'unauthorized',
+          tone: 'error',
+          message: 'The Worker rejected the key (401).',
+          detail: 'Open Connection settings and paste the X-App-Key configured as APP_SECRET.',
+        };
+      case 'forbidden_origin':
+        return {
+          state: 'forbidden',
+          tone: 'error',
+          message: 'This origin is not allowlisted by the Worker (403).',
+          detail: 'Add this site origin to ALLOWED_ORIGIN in worker/wrangler.toml, then redeploy the Worker.',
+        };
+      case 'model_disabled':
+        return { state: 'model-disabled', tone: 'error', message: 'This model is disabled on the Worker (403).', detail: error.message };
+      case 'rejected_by_provider':
+        return {
+          state: 'rejected',
+          tone: 'error',
+          message: 'The model provider rejected this prompt (422).',
+          detail: 'Try rewording. Filtering is applied upstream by Cloudflare and is not bypassed here.',
+        };
+      case 'quota_or_rate':
+        return {
+          state: 'quota',
+          tone: 'error',
+          message: 'Rate limit or daily allocation reached (429).',
+          detail: quotaDetail(error.retryAfter),
+        };
+      case 'temporarily_unavailable':
+        return {
+          state: 'unavailable',
+          tone: 'error',
+          message: 'Workers AI is temporarily unavailable (503).',
+          detail: 'Wait a moment and try again.',
+        };
+      case 'timeout':
+        return {
+          state: 'timeout',
+          tone: 'error',
+          message: 'The request timed out (504).',
+          detail: 'The model did not answer within 60 seconds. Try again or switch to FLUX.1 schnell.',
+        };
+      case 'upstream':
+        return { state: 'upstream', tone: 'error', message: 'The Worker could not read the model output (502).', detail: error.message };
+      case 'network':
+        return {
+          state: 'network',
+          tone: 'error',
+          message: 'Could not reach the Worker.',
+          detail: 'Check the URL, that the Worker is deployed, and that this origin is allowlisted.',
+        };
+      case 'cancelled':
+        return { state: 'cancelled', tone: 'info', message: 'Generation cancelled before the image arrived.' };
+      case 'bad_response':
+      case 'payload_too_large':
+      case 'unsupported_media_type':
+      case 'not_found':
+      case 'method_not_allowed':
+        return { state: 'upstream', tone: 'error', message: 'The Worker responded unexpectedly.', detail: error.message };
+      default:
+        return { state: 'upstream', tone: 'error', message: error.message };
+    }
+  }
+
+  function focusField(field: string): void {
+    if (field === 'prompt') {
+      promptInput.focus();
+      return;
+    }
+    const model = selectedModel();
+    const group = model === null ? null : paramsGroup(model.id);
+    group?.querySelector<HTMLInputElement>(`input[name="${field}"]`)?.focus();
+  }
+
+  function renderResult(result: GenerateResult, prompt: string, model: ClientModelConfig): void {
+    let blob: Blob;
+    try {
+      blob = createImageBlob(result.image, result.mime);
+    } catch {
+      setStatus('upstream', 'error', 'The Worker returned an unusable image payload.');
+      return;
+    }
+
+    const url = objectUrls.set(blob);
+    preview.replaceChildren();
+
+    const figure = document.createElement('figure');
+    figure.className = 'm-0';
+
+    const image = document.createElement('img');
+    image.src = url;
+    image.alt = prompt;
+    image.decoding = 'async';
+    figure.append(image);
+
+    const caption = document.createElement('figcaption');
+    caption.className = 'mt-3 flex flex-col gap-2';
+
+    const dimensions =
+      result.width !== null && result.height !== null ? `${result.width}×${result.height}` : 'provider default size';
+    const meta = document.createElement('p');
+    meta.className = 'm-0 font-mono text-xs text-muted';
+    meta.textContent = `${model.label} · ${result.mime} · ${dimensions} · ${(result.ms / 1000).toFixed(1)}s`;
+    caption.append(meta);
+
+    const echo = document.createElement('p');
+    echo.className = 'm-0 text-xs leading-relaxed break-words text-muted';
+    echo.textContent = prompt;
+    echo.dataset.role = 'prompt-echo';
+    caption.append(echo);
+
+    const download = document.createElement('a');
+    download.className = 'nd-button-secondary';
+    download.href = url;
+    download.download = buildFilename(result.model, result.ext);
+    download.textContent = `Download ${result.ext.toUpperCase()}`;
+    caption.append(download);
+
+    figure.append(caption);
+    preview.append(figure);
+    preview.hidden = false;
+    copyButton.hidden = false;
+  }
+
+  async function runGeneration(): Promise<void> {
+    if (activeController !== null) return;
+
+    const model = selectedModel();
+    if (model === null) {
+      setStatus('invalid', 'error', 'Choose a model first.');
+      return;
+    }
+
+    const validation = validateGenerateInput(model, promptInput.value, readParams(model));
+    if (!validation.ok) {
+      setStatus('invalid', 'error', validation.message);
+      focusField(validation.field);
+      return;
+    }
+
+    const workerUrl = workerUrlInput.value.trim();
+    if (workerUrl === '') {
+      setStatus(
+        'not-configured',
+        'error',
+        'Worker backend not configured.',
+        'Add your Worker URL under Connection settings. No request was sent.',
+      );
+      workerUrlInput.focus();
+      return;
+    }
+
+    const controller = new AbortController();
+    activeController = controller;
+    setBusy(true);
+    copyButton.hidden = true;
+    setStatus(
+      'loading',
+      'info',
+      'Generating image…',
+      'One request in flight. Cancel stops waiting; completed requests are still billed by Cloudflare.',
+    );
+
+    try {
+      const payload = buildPayload(model, validation.value.prompt, validation.value.params);
+      const result = await generateImage(payload, {
+        workerUrl,
+        appKey: appKeyInput.value,
+        signal: controller.signal,
+        timeoutMs: CLIENT_TIMEOUT_MS,
+      });
+      lastPrompt = validation.value.prompt;
+      renderResult(result, validation.value.prompt, model);
+      setStatus('success', 'success', `Image ready in ${(result.ms / 1000).toFixed(1)}s.`);
+    } catch (error) {
+      const described = describeError(error);
+      setStatus(described.state, described.tone, described.message, described.detail);
+    } finally {
+      activeController = null;
+      setBusy(false);
+    }
+  }
+
+  function flashCopy(label: string): void {
+    copyButton.textContent = label;
+    if (copyResetTimer !== null) window.clearTimeout(copyResetTimer);
+    copyResetTimer = window.setTimeout(() => {
+      copyButton.textContent = 'Copy prompt';
+      copyResetTimer = null;
+    }, 1600);
+  }
+
+  async function copyPrompt(): Promise<void> {
+    const text = lastPrompt ?? promptInput.value;
+    if (text.trim() === '') return;
+    try {
+      await navigator.clipboard.writeText(text);
+      flashCopy('Copied');
+    } catch {
+      flashCopy('Copy failed');
+    }
+  }
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void runGeneration();
+  });
+
+  form.addEventListener('change', (event) => {
+    const target = event.target;
+    if (target instanceof HTMLInputElement && target.name === 'model') {
+      updateModelUi();
+      const model = selectedModel();
+      if (model !== null) setStatus('idle', 'idle', `${model.label} selected.`);
+    }
+  });
+
+  form.addEventListener('click', (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const aspect = target.closest<HTMLElement>('[data-aspect]');
+    if (aspect === null) return;
+
+    const group = aspect.closest<HTMLElement>('[data-params-for]');
+    if (group === null) return;
+
+    const width = group.querySelector<HTMLInputElement>('input[name="width"]');
+    const height = group.querySelector<HTMLInputElement>('input[name="height"]');
+    if (width !== null) width.value = aspect.dataset.width ?? width.value;
+    if (height !== null) height.value = aspect.dataset.height ?? height.value;
+    setStatus('idle', 'idle', `Aspect ratio ${aspect.dataset.width ?? ''}×${aspect.dataset.height ?? ''} selected.`);
+  });
+
+  document.addEventListener('click', (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const preset = target.closest<HTMLElement>('[data-preset-prompt]');
+    if (preset === null) return;
+
+    promptInput.value = preset.dataset.presetPrompt ?? '';
+    updateCounter();
+    promptInput.focus();
+    setStatus('idle', 'idle', `Loaded the “${preset.dataset.presetLabel ?? 'preset'}” prompt. Press Generate when ready.`);
+  });
+
+  cancelButton.addEventListener('click', () => {
+    activeController?.abort();
+  });
+
+  copyButton.addEventListener('click', () => {
+    void copyPrompt();
+  });
+
+  promptInput.addEventListener('input', updateCounter);
+
+  workerUrlInput.addEventListener('change', () => {
+    const value = workerUrlInput.value.trim();
+    try {
+      localStore?.setItem(STORAGE_WORKER_URL, value === defaultWorkerUrl ? '' : value);
+    } catch {
+      /* storage may be blocked */
+    }
+  });
+
+  appKeyInput.addEventListener('change', () => {
+    writeStored(sessionStore, STORAGE_APP_KEY, appKeyInput.value.trim());
+  });
+
+  healthButton.addEventListener('click', () => {
+    const workerUrl = workerUrlInput.value.trim();
+    if (workerUrl === '') {
+      healthStatus.textContent = 'Add a Worker URL first.';
+      return;
+    }
+
+    healthButton.disabled = true;
+    healthStatus.textContent = 'Checking…';
+
+    void checkHealth({ workerUrl })
+      .then((health) => {
+        const enabled = health.models.filter((model) => model.enabled).length;
+        healthStatus.textContent = `Worker reachable · ${health.models.length} models (${enabled} enabled).`;
+      })
+      .catch((error: unknown) => {
+        healthStatus.textContent = describeError(error).message;
+      })
+      .finally(() => {
+        healthButton.disabled = false;
+      });
+  });
+
+  window.addEventListener('pagehide', () => objectUrls.clear());
+  window.addEventListener('beforeunload', () => objectUrls.clear());
+
+  updateModelUi();
+  if (workerUrlInput.value.trim() === '') {
+    setStatus(
+      'not-configured',
+      'info',
+      'Worker backend not configured.',
+      'Add your Worker URL under Connection settings to enable generation. Nothing is sent until you do.',
+    );
+  }
+</script>
+
+<style is:global>
+  .nd-label {
+    display: block;
+    margin: 0 0 0.4rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-muted);
+  }
+
+  .nd-hint {
+    margin: 0.4rem 0 0;
+    font-size: 0.72rem;
+    line-height: 1.55;
+    color: var(--color-muted);
+  }
+
+  .nd-input {
+    display: block;
+    width: 100%;
+    border-radius: 0.75rem;
+    border: 1px solid var(--color-line);
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    padding: 0.55rem 0.7rem;
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  .nd-input::placeholder {
+    color: color-mix(in oklch, var(--color-muted) 70%, transparent);
+  }
+
+  .nd-input:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+  }
+
+  .nd-button {
+    border-radius: 0.75rem;
+    border: 1px solid transparent;
+    background: var(--color-ink);
+    color: var(--color-canvas);
+    padding: 0.55rem 1.1rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: opacity 0.15s ease;
+  }
+
+  .nd-button:hover:not(:disabled) {
+    opacity: 0.9;
+  }
+
+  .nd-button:disabled {
+    opacity: 0.55;
+    cursor: progress;
+  }
+
+  .nd-button-secondary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    border-radius: 0.75rem;
+    border: 1px solid var(--color-line);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    padding: 0.5rem 0.85rem;
+    font-size: 0.8rem;
+    font-weight: 500;
+    cursor: pointer;
+    text-decoration: none;
+  }
+
+  .nd-button-secondary:hover:not(:disabled) {
+    background: var(--color-surface-2);
+  }
+
+  .nd-button-secondary:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .nd-model-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.55rem;
+    border: 1px solid var(--color-line);
+    border-radius: 0.8rem;
+    background: var(--color-canvas);
+    padding: 0.6rem 0.7rem;
+    cursor: pointer;
+  }
+
+  .nd-model-option:hover {
+    background: var(--color-surface-2);
+  }
+
+  .nd-model-option:has(input:checked) {
+    border-color: var(--color-accent);
+    background: var(--color-accent-soft);
+  }
+
+  .nd-model-option.is-disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .nd-chip-button {
+    cursor: pointer;
+  }
+
+  .nd-chip-button:hover {
+    background: var(--color-surface-2);
+  }
+
+  #nd-counter[data-over='true'] {
+    color: var(--color-warn);
+  }
+
+  .nd-status {
+    border-radius: 0.85rem;
+    border: 1px solid var(--color-line);
+    background: var(--color-canvas);
+    padding: 0.7rem 0.85rem;
+    color: var(--color-ink);
+  }
+
+  .nd-status[data-tone='error'] {
+    border-color: color-mix(in oklch, var(--color-warn) 45%, transparent);
+    background: var(--color-warn-soft);
+    color: var(--color-warn);
+  }
+
+  .nd-status[data-tone='success'] {
+    border-color: color-mix(in oklch, var(--color-accent) 45%, transparent);
+    background: var(--color-accent-soft);
+  }
+
+  .nd-status[data-tone='info'] {
+    background: var(--color-surface-2);
+  }
+
+  .nd-status[data-tone='idle'] {
+    color: var(--color-muted);
+  }
+
+  #nd-preview img {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 70vh;
+    object-fit: contain;
+    border-radius: 0.9rem;
+    border: 1px solid var(--color-line);
+    background: var(--color-surface-2);
+  }
+</style>

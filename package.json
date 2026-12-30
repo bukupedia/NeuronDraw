@@ -7,7 +7,9 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "check": "astro check"
+    "check": "astro check",
+    "test": "node --import ./tests/setup.mjs --test tests/*.test.ts",
+    "test:worker": "npm --prefix worker test"
   },
   "dependencies": {
     "@tailwindcss/vite": "4.3.5",
