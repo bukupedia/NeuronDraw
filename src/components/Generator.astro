@@ -250,7 +250,7 @@ function sizeBound(model: ClientModelConfig): { min: number | null; max: number 
       <div class="flex flex-wrap items-center gap-2">
         <button type="submit" id="nd-submit" class="nd-button">Generate</button>
         <button type="button" id="nd-cancel" class="nd-button-secondary" hidden>Cancel</button>
-        <button type="button" id="nd-copy" class="nd-button-secondary" hidden>Copy prompt</button>
+        <button type="button" id="nd-copy" class="nd-button-secondary" disabled>Copy prompt</button>
         <span id="nd-elapsed" class="font-mono text-xs text-muted" hidden></span>
       </div>
     </form>
@@ -399,6 +399,14 @@ function sizeBound(model: ClientModelConfig): { min: number | null; max: number 
     const length = promptInput.value.length;
     counter.textContent = `${length} / ${limit}`;
     counter.dataset.over = length > limit ? 'true' : 'false';
+  }
+
+  function copyText(): string {
+    return promptInput.value.trim() !== '' ? promptInput.value : lastPrompt ?? '';
+  }
+
+  function updateCopyState(): void {
+    copyButton.disabled = copyText().trim() === '';
   }
 
   function updateModelUi(): void {
@@ -590,7 +598,7 @@ function sizeBound(model: ClientModelConfig): { min: number | null; max: number 
     figure.append(caption);
     preview.append(figure);
     preview.hidden = false;
-    copyButton.hidden = false;
+    updateCopyState();
   }
 
   async function runGeneration(): Promise<void> {
@@ -624,7 +632,7 @@ function sizeBound(model: ClientModelConfig): { min: number | null; max: number 
     const controller = new AbortController();
     activeController = controller;
     setBusy(true);
-    copyButton.hidden = true;
+    updateCopyState();
     setStatus(
       'loading',
       'info',
@@ -662,7 +670,7 @@ function sizeBound(model: ClientModelConfig): { min: number | null; max: number 
   }
 
   async function copyPrompt(): Promise<void> {
-    const text = lastPrompt ?? promptInput.value;
+    const text = copyText();
     if (text.trim() === '') return;
     try {
       await navigator.clipboard.writeText(text);
@@ -710,6 +718,7 @@ function sizeBound(model: ClientModelConfig): { min: number | null; max: number 
 
     promptInput.value = preset.dataset.presetPrompt ?? '';
     updateCounter();
+    updateCopyState();
     promptInput.focus();
     setStatus('idle', 'idle', `Loaded the “${preset.dataset.presetLabel ?? 'preset'}” prompt. Press Generate when ready.`);
   });
@@ -722,7 +731,10 @@ function sizeBound(model: ClientModelConfig): { min: number | null; max: number 
     void copyPrompt();
   });
 
-  promptInput.addEventListener('input', updateCounter);
+  promptInput.addEventListener('input', () => {
+    updateCounter();
+    updateCopyState();
+  });
 
   workerUrlInput.addEventListener('change', () => {
     const value = workerUrlInput.value.trim();
@@ -764,6 +776,7 @@ function sizeBound(model: ClientModelConfig): { min: number | null; max: number 
   window.addEventListener('beforeunload', () => objectUrls.clear());
 
   updateModelUi();
+  updateCopyState();
   if (workerUrlInput.value.trim() === '') {
     setStatus(
       'not-configured',

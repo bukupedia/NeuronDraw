@@ -13,10 +13,16 @@ Workers AI. Everything reproducible offline; see "Hard constraints" before runni
   `/api/generate`.
 - `src/lib/data.ts` + `src/data/models.json` — single source of truth for the catalogue; the
   component serialises it into `#nd-model-config` so the client and the page share one config.
+  `src/data/presets.json` holds the prompt presets, `src/data/site-config.json` the site copy and
+  external links; `src/lib/schemas.ts` validates both at build time and `src/lib/paths.ts` builds
+  base-aware internal links.
 - `worker/src/` — Worker entry (`index.ts`), `cors.ts`, `auth.ts`, `errors.ts`, `normalize.ts`,
   `validate.ts`, `models.ts`, `adapters/{schnell,klein}.ts`.
+- `worker/wrangler.toml` — Worker name, `main`, `compatibility_date`, the `AI` binding, the
+  `ALLOWED_ORIGIN` allowlist, and a commented-out `[[ratelimits]]` block.
 - `tests/` — frontend unit tests (`node:test`) plus `tests/setup.mjs`, a resolve hook that lets
-  Node import the `.ts` modules with extensionless specifiers.
+  Node import the `.ts` modules with extensionless specifiers (Node runs them with type stripping,
+  so `tests/` is not typechecked by `tsc`).
 
 ## Commands
 
@@ -39,6 +45,18 @@ Workers AI. Everything reproducible offline; see "Hard constraints" before runni
 - Worker origin allowlist is exact-origin matching (`ALLOWED_ORIGIN`, comma separated). A path
   prefix match is not enough.
 
+## Unverified facts (do not restate as confirmed)
+
+- `[[ratelimits]]` in `worker/wrangler.toml` is commented out and unverified on the Workers Free
+  plan; the Worker guards with `if (env.RATE_LIMITER)` so it runs without the binding.
+- `worker/src/errors.ts` treats internal code `4006` as a quota alias. It is not in Cloudflare's
+  published error table; the mapping is a guess kept deliberately.
+- `flux-1-schnell` per-step billing is ambiguous: 9.60 neurons/step may be flat or per 512×512
+  tile, so the site quotes a range (≈57–173 images/day) rather than a single figure.
+- The klein 2048-character prompt cap and `steps.min = 1` are app-level choices, labelled as such
+  in `promptLimitNote` and the per-model hint; the provider document's only hard limit is a
+  maximum of 8 steps. `guidance` has no documented range, so it stays an unbounded number input.
+
 ## Browser-side contract
 
 - Worker URL: `import.meta.env.PUBLIC_WORKER_URL`, overridable in the UI and persisted in
@@ -50,6 +68,8 @@ Workers AI. Everything reproducible offline; see "Hard constraints" before runni
 - Response: `{ image, mime, ext, model, width, height, ms }`; the client converts base64 (padded
   or unpadded) to a `Blob`, revokes the previous object URL before showing a new image.
 - All prompt/response text reaches the DOM through `textContent`, never `innerHTML`.
+- Copy prompt is always visible but disabled while there is nothing to copy; it copies the current
+  field, falls back to the last generated prompt, and flashes `Copied` / `Copy failed` for 1.6 s.
 
 ## Gotchas
 

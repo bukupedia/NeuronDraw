@@ -253,9 +253,10 @@ describe('health check', () => {
       }),
     );
 
-    const result = await checkHealth({ workerUrl: 'https://example.workers.dev', fetchImpl });
+    const result = await checkHealth({ workerUrl: 'https://example.workers.dev', appKey: 'secret-key', fetchImpl });
     assert.equal(calls[0]?.url, 'https://example.workers.dev/health');
     assert.equal(calls[0]?.init?.method, 'GET');
+    assert.equal(calls[0]?.headers.get('x-app-key'), null, 'health check must never send the app key');
     assert.deepEqual(result.models, [
       { id: 'flux-1-schnell', label: 'FLUX.1 schnell', enabled: true, transport: 'json' },
       { id: 'flux-2-klein-4b', label: 'FLUX.2 klein 4B', enabled: false, transport: 'multipart' },
