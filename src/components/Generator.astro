@@ -289,7 +289,14 @@ function sizeBound(model: ClientModelConfig): { min: number | null; max: number 
 <script type="application/json" id="nd-model-config" set:html={JSON.stringify(clientModels).replace(/</g, '\\u003c')}></script>
 
 <script>
-  import { WorkerApiError, buildPayload, checkHealth, generateImage, type GenerateResult } from '../lib/api';
+  import {
+    WorkerApiError,
+    buildPayload,
+    checkHealth,
+    generateImage,
+    normalizeWorkerUrl,
+    type GenerateResult,
+  } from '../lib/api';
   import {
     MAX_HISTORY_ITEMS,
     addHistoryItem,
@@ -339,6 +346,7 @@ function sizeBound(model: ClientModelConfig): { min: number | null; max: number 
   const appKeyInput = required<HTMLInputElement>('#nd-app-key');
   const healthButton = required<HTMLButtonElement>('#nd-health');
   const healthStatus = required<HTMLElement>('#nd-health-status');
+  const healthIdleText = healthStatus.textContent;
   const elapsedLabel = required<HTMLElement>('#nd-elapsed');
   const modelConfigScript = required<HTMLScriptElement>('#nd-model-config');
   const historyList = required<HTMLUListElement>('#nd-history-list');
@@ -396,7 +404,17 @@ function sizeBound(model: ClientModelConfig): { min: number | null; max: number 
   }
 
   const storedWorkerUrl = readStored(localStore, STORAGE_WORKER_URL);
-  if (storedWorkerUrl !== null) workerUrlInput.value = storedWorkerUrl;
+  let discardedWorkerUrl = false;
+  if (storedWorkerUrl !== null) {
+    try {
+      normalizeWorkerUrl(storedWorkerUrl);
+      workerUrlInput.value = storedWorkerUrl;
+    } catch {
+      // A hand-edited or stale value must never be restored, re-sent, or kept on disk.
+      writeStored(localStore, STORAGE_WORKER_URL, '');
+      discardedWorkerUrl = true;
+    }
+  }
   const storedAppKey = readStored(sessionStore, STORAGE_APP_KEY);
   if (storedAppKey !== null) appKeyInput.value = storedAppKey;
 
@@ -1000,11 +1018,20 @@ function sizeBound(model: ClientModelConfig): { min: number | null; max: number 
 
   workerUrlInput.addEventListener('change', () => {
     const value = workerUrlInput.value.trim();
-    try {
-      localStore?.setItem(STORAGE_WORKER_URL, value === defaultWorkerUrl ? '' : value);
-    } catch {
-      /* storage may be blocked */
+
+    if (value !== '') {
+      try {
+        normalizeWorkerUrl(value);
+      } catch (error) {
+        writeStored(localStore, STORAGE_WORKER_URL, '');
+        healthStatus.textContent =
+          error instanceof WorkerApiError ? error.message : 'The Worker URL must be an absolute http:// or https:// URL.';
+        return;
+      }
     }
+
+    writeStored(localStore, STORAGE_WORKER_URL, value === defaultWorkerUrl ? '' : value);
+    healthStatus.textContent = healthIdleText;
   });
 
   appKeyInput.addEventListener('change', () => {
@@ -1077,7 +1104,9 @@ function sizeBound(model: ClientModelConfig): { min: number | null; max: number 
       'not-configured',
       'info',
       'Worker backend not configured.',
-      'Add your Worker URL under Connection settings to enable generation. Nothing is sent until you do.',
+      discardedWorkerUrl
+        ? 'The saved Worker URL was not an http:// or https:// address, so it was discarded. Add the Worker URL under Connection settings. Nothing is sent until you do.'
+        : 'Add your Worker URL under Connection settings to enable generation. Nothing is sent until you do.',
     );
   }
 </script>

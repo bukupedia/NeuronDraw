@@ -75,6 +75,40 @@ describe('Worker URL handling', () => {
       assert.throws(() => normalizeWorkerUrl(url), WorkerApiError, `url=${url}`);
     }
   });
+
+  it('rejects script, data, and file schemes before any request is built', () => {
+    const rejected = [
+      'javascript:alert(document.cookie)',
+      'data:text/html,<script>alert(1)</script>',
+      'file:///etc/passwd',
+      'blob:https://example.workers.dev/1234',
+      '//example.workers.dev',
+      'https://',
+    ];
+
+    for (const url of rejected) {
+      assert.throws(
+        () => normalizeWorkerUrl(url),
+        (error: unknown) => error instanceof WorkerApiError && error.code === 'not_configured',
+        `url=${url}`,
+      );
+    }
+  });
+
+  it('rejects a URL that embeds credentials', () => {
+    assert.throws(() => normalizeWorkerUrl('https://user:pass@example.workers.dev'), WorkerApiError);
+    assert.throws(() => normalizeWorkerUrl('https://user@example.workers.dev'), WorkerApiError);
+  });
+
+  it('accepts an uppercase scheme, a mounted path, and a local port', () => {
+    assert.equal(normalizeWorkerUrl('HTTPS://example.workers.dev/proxy'), 'HTTPS://example.workers.dev/proxy');
+    assert.equal(normalizeWorkerUrl('http://localhost:8787//'), 'http://localhost:8787');
+  });
+
+  it('accepts the slashless http form the URL parser normalizes', () => {
+    // `new URL('http:host')` resolves to `http://host/`, so it is a real origin, not a bypass.
+    assert.equal(normalizeWorkerUrl('http:example.workers.dev'), 'http:example.workers.dev');
+  });
 });
 
 describe('generateImage transport', () => {

@@ -44,6 +44,7 @@ describe('health endpoint', () => {
     expect(response.headers.get('access-control-allow-origin')).toBe(ALLOWED_ORIGIN);
     expect(response.headers.get('vary')).toContain('Origin');
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(response.headers.get('cache-control')).toBe('no-store');
   });
 
   it('omits Access-Control-Allow-Origin for non-browser callers', async () => {
@@ -156,6 +157,25 @@ describe('POST /api/generate', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]!.model).toBe('@cf/black-forest-labs/flux-1-schnell');
     expect(calls[0]!.inputs).toEqual({ prompt: 'a cat' });
+  });
+
+  it('marks image responses and errors as non-cacheable and non-sniffable', async () => {
+    const okEnv = makeEnv({ AI: { run: async () => ({ image: PNG_BASE64 }) } });
+    const ok = await call(generateRequest({ model: 'flux-1-schnell', prompt: 'a cat' }), okEnv);
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('cache-control')).toBe('no-store');
+    expect(ok.headers.get('x-content-type-options')).toBe('nosniff');
+
+    const rejected = await call(
+      new Request('https://api.neuron.test/api/generate', {
+        method: 'POST',
+        headers: { 'content-type': 'text/plain' },
+        body: 'a cat',
+      }),
+    );
+    expect(rejected.status).toBe(415);
+    expect(rejected.headers.get('cache-control')).toBe('no-store');
+    expect(rejected.headers.get('x-content-type-options')).toBe('nosniff');
   });
 
   it('returns requested dimensions for klein and sends multipart', async () => {

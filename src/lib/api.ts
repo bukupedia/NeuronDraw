@@ -109,11 +109,30 @@ export function buildPayload(
   return { model: model.id, prompt, params: supported };
 }
 
+const WORKER_URL_SCHEME_MESSAGE = 'The Worker URL must be an absolute http:// or https:// URL.';
+
+/**
+ * Only absolute http(s) URLs are usable, and only they are ever persisted.
+ * Parsing instead of prefix-matching rejects `javascript:`, `data:`, `file:`,
+ * protocol-relative values, and URLs without a host; embedded credentials are
+ * refused so a password never reaches `localStorage` or the request line.
+ */
 export function normalizeWorkerUrl(workerUrl: string): string {
   const trimmed = workerUrl.trim().replace(/\/+$/, '');
   if (trimmed === '') throw new WorkerApiError('not_configured', 'No Worker URL configured.');
-  if (!/^https?:\/\//i.test(trimmed)) {
-    throw new WorkerApiError('not_configured', 'The Worker URL must start with http:// or https://.');
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new WorkerApiError('not_configured', WORKER_URL_SCHEME_MESSAGE);
+  }
+
+  if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.hostname === '') {
+    throw new WorkerApiError('not_configured', WORKER_URL_SCHEME_MESSAGE);
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    throw new WorkerApiError('not_configured', 'The Worker URL must not embed credentials.');
   }
   return trimmed;
 }
