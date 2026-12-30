@@ -66,6 +66,10 @@ jobs:
         working-directory: worker
         run: npx wrangler deploy --dry-run
 
+      # Syntax only: this script talks to a deployed Worker, so CI never runs it.
+      - name: Check verify-contract script
+        run: node --check scripts/verify-contract.mjs
+
       - name: Build static site
         run: npm run build
         env:

@@ -11,6 +11,12 @@ themselves record.
 
 ## [Unreleased]
 
+### Changed — Phase 6C: polish
+
+- `verify-contract.mjs` now requires the `WEBP` tag at offset 8 as well as the `RIFF` header, so a
+  WAVE or AVI container is no longer accepted as a WebP image; buffers under 12 bytes are rejected
+  without throwing. `deploy.yml` adds a `node --check` step for the script.
+
 ### Added — Phase 6B: post-deploy contract check
 
 - `scripts/verify-contract.mjs`: zero-dependency Worker contract check. Free mode covers `/health`

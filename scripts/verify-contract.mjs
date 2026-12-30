@@ -30,9 +30,18 @@ const MODEL_9B = { id: 'flux-2-klein-9b', params: { width: 512, height: 512 }, n
 
 /** Signatures the Worker is expected to return, matched against decoded bytes. */
 const MAGIC = [
-  { mime: 'image/png', ext: 'png', at: 0, bytes: [0x89, 0x50, 0x4e, 0x47], hint: 'iVBOR' },
-  { mime: 'image/webp', ext: 'webp', at: 0, bytes: [0x52, 0x49, 0x46, 0x46], hint: 'UklGR' },
-  { mime: 'image/jpeg', ext: 'jpg', at: 0, bytes: [0xff, 0xd8, 0xff], hint: '/9j/' },
+  { mime: 'image/png', ext: 'png', hint: 'iVBOR', parts: [{ at: 0, bytes: [0x89, 0x50, 0x4e, 0x47] }] },
+  {
+    mime: 'image/webp',
+    ext: 'webp',
+    hint: 'UklGR',
+    // RIFF is a container format: WAVE/AVI share it, so the WEBP tag at offset 8 is required too.
+    parts: [
+      { at: 0, bytes: [0x52, 0x49, 0x46, 0x46] },
+      { at: 8, bytes: [0x57, 0x45, 0x42, 0x50] },
+    ],
+  },
+  { mime: 'image/jpeg', ext: 'jpg', hint: '/9j/', parts: [{ at: 0, bytes: [0xff, 0xd8, 0xff] }] },
 ];
 
 const results = [];
@@ -163,8 +172,13 @@ function describeError(body) {
   return `${code}: ${message}`;
 }
 
+function matchesAt(bytes, at, expected) {
+  if (bytes.length < at + expected.length) return false;
+  return expected.every((byte, offset) => bytes[at + offset] === byte);
+}
+
 function detectMagic(bytes) {
-  return MAGIC.find((entry) => entry.bytes.every((byte, offset) => bytes[entry.at + offset] === byte)) ?? null;
+  return MAGIC.find((entry) => entry.parts.every((part) => matchesAt(bytes, part.at, part.bytes))) ?? null;
 }
 
 async function checkHealth(base, origin, appKeyConfigured) {
