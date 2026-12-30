@@ -22,6 +22,12 @@ Workers AI. Everything reproducible offline; see "Hard constraints" before runni
   `validate.ts`, `models.ts`, `adapters/{schnell,klein}.ts`.
 - `worker/wrangler.toml` — Worker name, `main`, `compatibility_date`, the `AI` binding, the
   `ALLOWED_ORIGIN` allowlist, and a commented-out `[[ratelimits]]` block.
+- `.github/workflows/deploy.yml` — CI: verification and build on push, PR, and dispatch; deploy only
+  on non-PR runs. `PUBLIC_WORKER_URL` comes from `vars.`, never `secrets.`, and a grep step refuses
+  to publish if a secret-shaped string reaches `dist/`.
+- `README.md` — user-facing setup, commands, data edits, storage/security summary, deploy steps, and
+  the unverified-until-live checklist. `CHANGELOG.md` — phase history (Keep a Changelog), no tags or
+  releases yet.
 - `tests/` — frontend unit tests (`node:test`): `api`, `image`, `validation`, `history`,
   `browser-globals`, plus `tests/setup.mjs`, a resolve hook that lets Node import the `.ts` modules
   with extensionless specifiers (Node runs them with type stripping). Typechecked separately via

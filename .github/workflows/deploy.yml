@@ -1,0 +1,111 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-build:
+    name: Verify and build
+    runs-on: ubuntu-latest
+    # PR runs get their own group so a new push cancels the stale PR run without
+    # touching a deployment queued in the "pages" group below.
+    concurrency:
+      group: pages-verify-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            worker/package-lock.json
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install worker dependencies
+        run: |
+          if [ -f worker/package-lock.json ]; then
+            npm --prefix worker ci
+          else
+            npm --prefix worker install --no-package-lock
+          fi
+
+      - name: Typecheck tests
+        run: npm run typecheck:tests
+
+      - name: Typecheck src
+        run: npx tsc --noEmit
+
+      - name: Astro check
+        run: npx astro check
+
+      - name: Frontend tests
+        run: npm test
+
+      - name: Typecheck worker
+        working-directory: worker
+        run: npx tsc --noEmit
+
+      - name: Worker tests
+        run: npm run test:worker
+
+      # Bundles the Worker and prints bindings. No upload, no credentials, no
+      # neurons spent: verified locally without a Cloudflare login.
+      - name: Worker bundle check
+        working-directory: worker
+        run: npx wrangler deploy --dry-run
+
+      - name: Build static site
+        run: npm run build
+        env:
+          PUBLIC_WORKER_URL: ${{ vars.PUBLIC_WORKER_URL }}
+
+      # Names may appear in UI copy ("the Worker sets APP_SECRET"), so match
+      # assignments and value shapes instead of bare words.
+      - name: Refuse to publish secrets
+        run: |
+          if grep -rEn 'APP_SECRET[[:space:]]*[=:]|CLOUDFLARE_API_TOKEN|env\.AI|[0-9a-f]{32}' dist/; then
+            echo "::error::A secret-shaped string reached dist/. Refusing to publish."
+            exit 1
+          fi
+          echo "dist/ contains no secret-shaped strings."
+
+      - name: Configure Pages
+        if: github.event_name != 'pull_request'
+        uses: actions/configure-pages@v6
+
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: ./dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: verify-and-build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v5
