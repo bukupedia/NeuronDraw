@@ -1,0 +1,196 @@
+{
+  "schemaVersion": 1,
+  "defaultModelId": "flux-1-schnell",
+  "models": [
+    {
+      "id": "flux-1-schnell",
+      "modelId": "@cf/black-forest-labs/flux-1-schnell",
+      "label": "FLUX.1 schnell",
+      "shortLabel": "schnell",
+      "description": "Step-distilled FLUX.1 for fast, cheap text-to-image. Accepts a prompt and a step count only.",
+      "enabled": true,
+      "transport": "json",
+      "supports": {
+        "width": false,
+        "height": false,
+        "steps": true,
+        "seed": false,
+        "guidance": false,
+        "imageInput": false
+      },
+      "defaults": {
+        "steps": 4
+      },
+      "limits": {
+        "promptMaxLength": {
+          "max": 2048,
+          "basis": "provider"
+        },
+        "steps": {
+          "min": 1,
+          "max": 8,
+          "basis": {
+            "min": "app",
+            "max": "provider"
+          }
+        },
+        "width": null,
+        "height": null,
+        "seed": null,
+        "guidance": null
+      },
+      "cost": {
+        "tier": "low",
+        "neuronsPerImageEstimate": 57.6,
+        "neuronsPerImageEstimateMax": 172.8,
+        "basis": "4 x 512x512 tiles at 4.80 neurons/tile + 4 steps, for a 1024x1024 4-step output",
+        "estimateUnverified": "Per-step billing is ambiguous: 9.60 neurons/step may be flat or per 512x512 tile, so the estimate spans 57.6-172.8 neurons/image (~57-173 images/day on 10,000 neurons). Confirm the exact charge with one real inference against the Workers AI dashboard."
+      },
+      "notes": [
+        "Request schema is additionalProperties: false, so width, height, seed, and guidance are rejected upstream.",
+        "Prompt length is capped at 2048 characters by the provider.",
+        "The step-count minimum of 1 is an app-level bound; the provider schema only declares a maximum of 8."
+      ]
+    },
+    {
+      "id": "flux-2-klein-4b",
+      "modelId": "@cf/black-forest-labs/flux-2-klein-4b",
+      "label": "FLUX.2 klein 4B",
+      "shortLabel": "klein 4B",
+      "description": "Distilled FLUX.2 with explicit width and height control, guidance, and seeds. Uses multipart request transport.",
+      "enabled": true,
+      "transport": "multipart",
+      "supports": {
+        "width": true,
+        "height": true,
+        "steps": false,
+        "seed": true,
+        "guidance": true,
+        "imageInput": true
+      },
+      "defaults": {
+        "width": 1024,
+        "height": 768
+      },
+      "limits": {
+        "promptMaxLength": {
+          "max": 2048,
+          "basis": "app"
+        },
+        "steps": null,
+        "width": {
+          "min": 256,
+          "max": 1920,
+          "basis": {
+            "min": "provider",
+            "max": "provider"
+          }
+        },
+        "height": {
+          "min": 256,
+          "max": 1920,
+          "basis": {
+            "min": "provider",
+            "max": "provider"
+          }
+        },
+        "seed": {
+          "min": null,
+          "max": null,
+          "basis": {
+            "min": null,
+            "max": null
+          }
+        },
+        "guidance": {
+          "min": null,
+          "max": null,
+          "basis": {
+            "min": null,
+            "max": null
+          }
+        }
+      },
+      "cost": {
+        "tier": "medium",
+        "neuronsPerImageEstimate": 104.2,
+        "basis": "104.20 neurons per first megapixel; outputs below 1 MP are billed at the 1 MP minimum"
+      },
+      "notes": [
+        "Steps are fixed at 4 by the Workers AI build and cannot be set.",
+        "The provider prompt limit is not documented; the 2048 cap here is an app-level limit.",
+        "Upstream reference-image input exists but is out of scope for this MVP."
+      ]
+    },
+    {
+      "id": "flux-2-klein-9b",
+      "modelId": "@cf/black-forest-labs/flux-2-klein-9b",
+      "label": "FLUX.2 klein 9B",
+      "shortLabel": "klein 9B",
+      "description": "Highest-quality klein variant. Same parameter surface as 4B at roughly 13x the neuron cost per image.",
+      "enabled": true,
+      "transport": "multipart",
+      "supports": {
+        "width": true,
+        "height": true,
+        "steps": false,
+        "seed": true,
+        "guidance": true,
+        "imageInput": true
+      },
+      "defaults": {
+        "width": 1024,
+        "height": 768
+      },
+      "limits": {
+        "promptMaxLength": {
+          "max": 2048,
+          "basis": "app"
+        },
+        "steps": null,
+        "width": {
+          "min": 256,
+          "max": 1920,
+          "basis": {
+            "min": "provider",
+            "max": "provider"
+          }
+        },
+        "height": {
+          "min": 256,
+          "max": 1920,
+          "basis": {
+            "min": "provider",
+            "max": "provider"
+          }
+        },
+        "seed": {
+          "min": null,
+          "max": null,
+          "basis": {
+            "min": null,
+            "max": null
+          }
+        },
+        "guidance": {
+          "min": null,
+          "max": null,
+          "basis": {
+            "min": null,
+            "max": null
+          }
+        }
+      },
+      "cost": {
+        "tier": "very-high",
+        "neuronsPerImageEstimate": 1363.64,
+        "basis": "1363.64 neurons per first megapixel; outputs below 1 MP are billed at the 1 MP minimum",
+        "warning": "High cost: about 7 images per day on the 10,000 Neurons/day free allocation."
+      },
+      "notes": [
+        "Steps are fixed at 4 by the Workers AI build and cannot be set.",
+        "The provider prompt limit is not documented; the 2048 cap here is an app-level limit."
+      ]
+    }
+  ]
+}

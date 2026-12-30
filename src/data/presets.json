@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "presets": [
+    {
+      "id": "cinematic-portrait",
+      "label": "Cinematic portrait",
+      "description": "Shallow depth of field, rim light, 35mm feel.",
+      "prompt": "cinematic portrait of an astronaut, rim lighting, shallow depth of field, 35mm film grain, muted teal and amber palette",
+      "tags": ["portrait", "cinematic"]
+    },
+    {
+      "id": "isometric-diorama",
+      "label": "Isometric diorama",
+      "description": "Clean miniature scene on a floating tile.",
+      "prompt": "isometric miniature diorama of a tiny record store on a floating tile, soft studio lighting, pastel palette, high detail",
+      "tags": ["3d", "scene"]
+    },
+    {
+      "id": "editorial-product",
+      "label": "Editorial product shot",
+      "description": "Studio product photography with hard shadows.",
+      "prompt": "editorial product photograph of a matte ceramic vase, hard directional light, seamless warm backdrop, crisp shadows, 85mm lens",
+      "tags": ["product", "studio"]
+    },
+    {
+      "id": "risograph-poster",
+      "label": "Risograph poster",
+      "description": "Two-color print texture, bold shapes.",
+      "prompt": "risograph poster of a mountain range, two-color print, visible paper grain, bold geometric shapes, limited palette",
+      "tags": ["graphic", "poster"]
+    }
+  ]
+}
