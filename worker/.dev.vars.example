@@ -1,0 +1,8 @@
+# Copy to .dev.vars before running `wrangler dev`. Never commit the real file.
+
+# Overrides wrangler.toml [vars] locally. Exact origins, comma separated, no paths.
+# ALLOWED_ORIGIN=http://localhost:4321,http://127.0.0.1:4321
+
+# Optional shared secret. When set, every request must send a matching X-App-Key
+# header. Leave unset to disable the check entirely (the header is never read).
+# APP_SECRET=replace-with-a-long-random-string

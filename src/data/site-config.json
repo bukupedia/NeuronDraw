@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "name": "NeuronDraw",
+  "tagline": "Fast AI image generation on Cloudflare Workers AI",
+  "description": "A static, lightweight AI image generator for FLUX.1 schnell and FLUX.2 klein, served from GitHub Pages with a Cloudflare Worker proxy in front of Workers AI.",
+  "freeTierNeuronsPerDay": 10000,
+  "links": {
+    "repository": "https://github.com/bukupedia/NeuronDraw",
+    "workersAiModels": "https://developers.cloudflare.com/workers-ai/models/",
+    "workersAiPricing": "https://developers.cloudflare.com/workers-ai/platform/pricing/"
+  }
+}
