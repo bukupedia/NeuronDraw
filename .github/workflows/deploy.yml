@@ -44,6 +44,11 @@ jobs:
       - name: Typecheck tests
         run: npm run typecheck:tests
 
+      # .astro/ is gitignored, so a fresh checkout has no generated types. Without
+      # this, `tsc` reports TS2339 on `import.meta.env` in src/lib/paths.ts.
+      - name: Sync Astro types
+        run: npx astro sync
+
       - name: Typecheck src
         run: npx tsc --noEmit
 

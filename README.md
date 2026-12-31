@@ -60,6 +60,7 @@ still be typed into Connection settings for that browser only.
 | `npm test` | Frontend unit tests (`node:test`, no browser needed). |
 | `npm run typecheck:tests` | Typecheck `tests/` via `tsconfig.tests.json` (`"types": ["node"]`). |
 | `npx tsc --noEmit` | Typecheck `src/` with Astro's strict config. |
+| `npx astro sync` | Regenerate gitignored `.astro/types.d.ts` and `src/env.d.ts` types. Run it before `npx tsc --noEmit` on a fresh clone. |
 | `npx astro check` | Astro + TypeScript diagnostics; must stay at 0 errors. |
 | `npm run test:worker` | `vitest run` inside `worker/` (wraps `npm --prefix worker test`). |
 | `cd worker && npx tsc --noEmit` | Typecheck the Worker with `@cloudflare/workers-types`. |
@@ -67,6 +68,11 @@ still be typed into Connection settings for that browser only.
 
 `npm ci` works in both directories and is lockfile-exact; keep `package-lock.json` and
 `worker/package-lock.json` committed.
+
+`.astro/` is gitignored, so a fresh clone has no generated Astro types until `npm run dev`,
+`npx astro sync`, `npx astro check`, or `npm run build` runs. `src/env.d.ts` (committed) supplies
+the `astro/client` reference that types `import.meta.env`, so `npx tsc --noEmit` works right after
+`npm ci`; CI still runs `npx astro sync` before it so generated and local types agree.
 
 ## Customising the data
 

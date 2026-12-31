@@ -11,6 +11,13 @@ themselves record.
 
 ## [Unreleased]
 
+### Fixed — CI typecheck on a fresh checkout
+
+- `npx tsc --noEmit` failed in CI with `src/lib/paths.ts(1,26): error TS2339: Property 'env' does
+  not exist on type 'ImportMeta'`, because the gitignored `.astro/types.d.ts` is what supplies the
+  `astro/client` reference locally. Added a committed `src/env.d.ts` with that reference, and
+  `deploy.yml` now runs `npx astro sync` ahead of `Typecheck src`. No strictness settings changed.
+
 ### Changed — Phase 6C: polish
 
 - `verify-contract.mjs` now requires the `WEBP` tag at offset 8 as well as the `RIFF` header, so a

@@ -49,6 +49,9 @@ Workers AI. Everything reproducible offline; see "Hard constraints" before runni
 - `npm run typecheck:tests` — `tsc -p tsconfig.tests.json --noEmit`, typechecks `tests/`.
 - `npm run test:worker` — `vitest run` in `worker/` (120 tests).
 - `npx tsc --noEmit` — typecheck of `src/` (excludes `dist`, `worker`, `tests`, `node_modules`).
+  `import.meta.env` is typed by the `astro/client` reference in the committed `src/env.d.ts`; the
+  gitignored `.astro/types.d.ts` also provides it, so CI runs `npx astro sync` first.
+- `npx astro sync` — regenerates `.astro/types.d.ts` after a fresh clone.
 - `npx astro check` — must stay at 0 errors.
 - `cd worker && npx wrangler deploy --dry-run` — bundle check only.
 
